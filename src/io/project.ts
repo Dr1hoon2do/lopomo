@@ -27,7 +27,7 @@ export function fromProject(text: string): Obj[] {
   if (data?.format !== 'lopomo') throw new Error('lopomo 프로젝트 파일이 아닙니다');
   if (!isNum(data.version) || data.version > VERSION) throw new Error('더 새 버전의 lopomo 에서 만든 파일입니다');
   const objects = data.objects as Obj[];
-  const ok = (o: Obj): boolean => Number.isInteger(o?.id) && typeof o.name === 'string' && isV3(o.pos) && isV3(o.rot) && isV3(o.scale) && !o.scale.includes(0) && isMesh(o.mesh);
+  const ok = (o: Obj): boolean => Number.isInteger(o?.id) && typeof o.name === 'string' && isV3(o.pos) && isV3(o.rot) && isV3(o.scale) && !o.scale.includes(0) && isMesh(o.mesh) && (o.hidden === undefined || typeof o.hidden === 'boolean');
   if (!Array.isArray(objects) || !objects.every(ok) || new Set(objects.map((o) => o.id)).size !== objects.length)
     throw new Error('프로젝트 파일의 내용이 올바르지 않습니다');
   return objects;

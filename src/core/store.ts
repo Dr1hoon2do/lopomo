@@ -10,6 +10,8 @@ export interface Obj {
   rot: V3;
   scale: V3;
   mesh: Mesh;
+  /** 화면에서 숨겼다. 숨긴 것은 선택할 수 없다 */
+  hidden?: boolean;
 }
 
 export interface State {
@@ -82,7 +84,7 @@ export class Store {
 
   /** 저장본으로 시작한다. 실행 취소로 그 이전에 갈 수 없다 */
   reset(objects: Obj[]): void {
-    this.state = { objects, sel: new Set(objects.slice(-1).map((o) => o.id)), edit: null, mode: 'face', elems: new Set() };
+    this.state = { objects, sel: new Set(objects.filter((o) => !o.hidden).slice(-1).map((o) => o.id)), edit: null, mode: 'face', elems: new Set() };
     this.history = [this.state];
     this.at = 0;
     this.emit(false);
@@ -102,6 +104,13 @@ export class Store {
   /** 요소와 (대칭이 켜져 있으면) 그 건너편 */
   withTwins(m: Mesh, mode: ElemMode, elems: Elems): Set<string> {
     return new Set([...elems, ...(this.sym === null ? [] : twins(m, mode, elems, this.sym))]);
+  }
+  setHidden(id: number, hidden: boolean): void {
+    const s = this.state;
+    const sel = new Set(s.sel);
+    if (hidden) sel.delete(id);
+    const leave = hidden && s.edit === id;
+    this.commit({ objects: replaceObj(s.objects, id, { hidden }), sel, ...(leave ? { edit: null, elems: new Set<string>() } : {}) });
   }
   nextId(): number {
     return Math.max(0, ...this.state.objects.map((o) => o.id)) + 1;

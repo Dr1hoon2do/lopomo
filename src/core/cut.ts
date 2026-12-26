@@ -53,8 +53,8 @@ function across(m: Mesh, f: Face, a: number, b: number, ref: Vector3): [number, 
   return Math.abs(gap) < 0.15 ? null : gap > 0 ? [a, c] : [c, b];
 }
 
-/** 변 key 의 t 자리(작은 번호 점 쪽이 0)를 지나 이어지는 면들을 한 바퀴 자른다. line 은 새로 생긴 선 */
-export function loopCut(m: Mesh, key: string, t: number): { mesh: Mesh; line: string[] } | null {
+/** 변 key 의 t 자리(작은 번호 점 쪽이 0)를 지나 이어지는 면들을 한 바퀴 자른다. line 은 새로 생긴 선, through 는 지나간 면 */
+export function loopCut(m: Mesh, key: string, t: number): { mesh: Mesh; line: string[]; through: number[] } | null {
   const owners = new Map<string, number[]>();
   m.faces.forEach((f, i) => faceEdges(f).forEach((k) => owners.set(k, [...(owners.get(k) ?? []), i])));
   const verts = [...m.verts];
@@ -90,7 +90,7 @@ export function loopCut(m: Mesh, key: string, t: number): { mesh: Mesh; line: st
     faces[i] = { v: v.slice(p, q + 1), color };
     faces.push({ v: [...v.slice(q), ...v.slice(0, p + 1)], color });
   }
-  return { mesh: { verts, faces }, line };
+  return { mesh: { verts, faces }, line, through: [...through.keys()] };
 }
 
 /** 자른 뒤, 거울 건너편이 아직 안 잘렸으면 그쪽도 자른다 */

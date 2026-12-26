@@ -4,6 +4,7 @@ import { bevel } from './core/bevel';
 import { subdivideFaces } from './core/cut';
 import { removeElems } from './core/dissolve';
 import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh } from './core/mesh';
+import { selectLoops } from './core/loop';
 import { mergeVerts } from './core/merge';
 import { isSymmetric, mirrorObj, pairExtruded, symmetrize, twins, type Axis } from './core/mirror';
 import { PRIMITIVES } from './core/primitives';
@@ -13,7 +14,7 @@ import { loadAuto, saveAuto } from './io/autosave';
 import { exportAs, IMPORT_TYPES, importFiles, type ExportFormat } from './io/formats';
 import { fromProject, toProject } from './io/project';
 import { inClaude, saveFiles } from './io/save';
-import { $, Panels } from './ui/panels';
+import { $, icon, Panels } from './ui/panels';
 import { Brush, type Tool } from './view/brush';
 import { Modal, SNAP } from './view/modal';
 import { View } from './view/view';
@@ -33,11 +34,11 @@ const panels = new Panels(store, view, brush, paint);
 // ── 알림과 상태 줄 ──────────────────────────────────────────
 
 let toastTimer = 0;
-function toast(text: string, error = false): void {
+function toast(text: string, error = false, ms = error ? 8000 : 3000): void {
   $('toast').textContent = text;
   $('toast').className = error ? 'error' : '';
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => ($('toast').textContent = ''), error ? 8000 : 3000);
+  toastTimer = window.setTimeout(() => ($('toast').textContent = ''), ms);
 }
 const fail = (what: string, e: unknown): void => {
   console.error(e);
@@ -172,6 +173,17 @@ function merge(): void {
   store.commit({ objects: replaceObj(s.objects, o.id, { mesh }), mode: 'vert', elems: new Set(at < 0 ? [] : [String(at)]) });
 }
 
+function pickLoop(): void {
+  const s = store.state;
+  const o = store.editing;
+  if (!o || !s.elems.size) return;
+  const mat = objMatrix(o);
+  const world = { ...o.mesh, verts: o.mesh.verts.map((v) => new Vector3(...v).applyMatrix4(mat).toArray()) };
+  const elems = selectLoops(world, s.mode, s.elems);
+  if (elems.size === s.elems.size) return toast('여기서 이어지는 줄을 찾지 못했습니다. 가로로 이어진 선을 골라 보세요.');
+  store.select({ elems });
+}
+
 function leads(m: Mesh, face: string, picked: ReadonlySet<string>, axis: Axis): boolean {
   const [twin] = twins(m, 'face', new Set([face]), axis);
   const at = (i: string): number => m.faces[+i].v.reduce((n, v) => n + m.verts[v][axis], 0);
@@ -258,14 +270,15 @@ function selectAll(on: boolean): void {
   const s = store.state;
   const o = store.editing;
   if (o) store.select({ elems: on ? allElems(o.mesh, s.mode) : new Set() });
-  else store.select({ sel: new Set(on ? s.objects.map((x) => x.id) : []) });
+  else store.select({ sel: new Set(on ? s.objects.filter((x) => !x.hidden).map((x) => x.id) : []) });
 }
 
 async function exportModel(format: ExportFormat): Promise<void> {
   if (!store.state.objects.length) return toast('내보낼 오브젝트가 없습니다.');
   try {
     const name = await saveFiles(await exportAs(format, store.state.objects, 'model'), `model-${format}`);
-    if (name) toast(`${name} 파일로 내보냈습니다.`);
+    const hidden = store.state.objects.filter((o) => o.hidden).length;
+    if (name) toast(`${name} 파일로 내보냈습니다.${hidden ? ` 숨긴 오브젝트 ${hidden}개도 들어 있습니다.` : ''}`);
   } catch (e) {
     fail('내보내지 못했습니다', e);
   }
@@ -367,6 +380,7 @@ const COMMANDS: Record<string, () => void> = {
   subdivide,
   bevel: bevelPicked,
   merge,
+  loop: pickLoop,
   extrude,
   duplicate,
   delete: remove,
@@ -384,15 +398,23 @@ const COMMANDS: Record<string, () => void> = {
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-cmd]'))
   b.addEventListener('click', () => {
     b.closest<HTMLElement>('[popover]')?.hidePopover();
+    if (touchFirst && b.closest('nav')) toast(b.ariaLabel!, false, 1000); // 손가락에는 툴팁이 없어서 그림의 이름을 잠깐 보여 준다
     COMMANDS[b.dataset.cmd!]();
   });
 for (const [id, p] of Object.entries(PRIMITIVES)) {
-  const b = Object.assign(document.createElement('button'), { textContent: p.name });
+  const b = document.createElement('button');
+  b.append(icon(id), p.name);
   b.onclick = () => {
     $('add-menu').hidePopover();
     add(id);
   };
   $('shapes').append(b);
+}
+// 조작법의 아이콘 설명은 화면에 있는 버튼에서 뽑는다
+for (const b of document.querySelectorAll('nav button, #float button, #tabs button')) {
+  const li = document.createElement('li');
+  li.append(b.querySelector('svg')!.cloneNode(true), b.ariaLabel!);
+  $('legend').append(li);
 }
 for (const pop of document.querySelectorAll<HTMLElement>('[popover]')) {
   pop.addEventListener('beforetoggle', () => {
@@ -436,7 +458,7 @@ const KEYS: Record<string, () => void> = {
   Numpad1: COMMANDS.front, Numpad3: COMMANDS.right, Numpad7: COMMANDS.top,
   KeyG: () => modal.start('move'), KeyR: () => modal.start('turn'), KeyS: () => modal.start('scale'),
   KeyE: extrude, KeyX: remove, Delete: remove, KeyF: COMMANDS.frame, KeyA: () => selectAll(true),
-  KeyM: merge, 'Ctrl+KeyB': bevelPicked, 'Shift+KeyD': duplicate, 'Alt+KeyA': () => selectAll(false), 'Alt+KeyZ': COMMANDS.xray,
+  KeyM: merge, KeyL: pickLoop, 'Ctrl+KeyB': bevelPicked, 'Shift+KeyD': duplicate, 'Alt+KeyA': () => selectAll(false), 'Alt+KeyZ': COMMANDS.xray,
   'Ctrl+KeyZ': COMMANDS.undo, 'Ctrl+Shift+KeyZ': COMMANDS.redo, 'Ctrl+KeyY': COMMANDS.redo,
   'Ctrl+KeyS': COMMANDS.save, 'Ctrl+KeyO': COMMANDS.open,
 };

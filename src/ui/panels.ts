@@ -7,6 +7,12 @@ import type { Brush } from '../view/brush';
 import type { View } from '../view/view';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+/** index.html 의 아이콘 모음에서 하나를 가져온다 */
+export const icon = (name: string): SVGSVGElement => {
+  const t = document.createElement('template');
+  t.innerHTML = `<svg class="i"><use href="#i-${name}" /></svg>`;
+  return t.content.firstChild as SVGSVGElement;
+};
 const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
 
 const PALETTE = [
@@ -90,7 +96,7 @@ export class Panels {
     disable('edit', !o);
     $('elem-modes').hidden = !editing;
     const { sym } = this.store;
-    $('sym').textContent = sym === null ? '대칭' : `대칭 ${'XYZ'[sym]}`;
+    $('sym').querySelector('b')!.textContent = sym === null ? '' : 'XYZ'[sym];
     $('sym').ariaPressed = String(sym !== null);
     press('sym-off', sym === null);
     for (const i of [0, 1, 2]) press(`sym-${'xyz'[i]}`, sym === i);
@@ -107,13 +113,14 @@ export class Panels {
     press('multi', this.multi);
     press('box', this.box);
     press('snap', this.snap);
-    document.querySelector<HTMLElement>('[data-cmd=extrude]')!.hidden = $('refine').hidden = !editing;
+    for (const el of document.querySelectorAll<HTMLElement>('[data-cmd=extrude], [data-cmd=loop], #refine')) el.hidden = !editing;
     document.querySelector<HTMLElement>('[data-cmd=duplicate]')!.hidden = editing;
     disable('undo', !this.store.canUndo);
     disable('redo', !this.store.canRedo);
     const chosen = editing ? s.elems.size : s.sel.size;
     disable('extrude', !editing || !chosen);
     disable('duplicate', editing || !chosen);
+    disable('loop', !editing || !chosen);
     disable('bevel', !editing || !chosen);
     disable('merge', !editing || !chosen);
     disable('delete', !chosen);
@@ -137,7 +144,7 @@ export class Panels {
   private listObjects(): void {
     const s = this.store.state;
     // 이름과 선택이 그대로면 그대로 둔다 (끄는 동안 매번 다시 만들지 않는다)
-    const same = this.shownSel === s.sel && this.shown?.length === s.objects.length && this.shown.every((o, i) => o.id === s.objects[i].id && o.name === s.objects[i].name);
+    const same = this.shownSel === s.sel && this.shown?.length === s.objects.length && this.shown.every((o, i) => o.id === s.objects[i].id && o.name === s.objects[i].name && o.hidden === s.objects[i].hidden);
     this.shown = s.objects;
     this.shownSel = s.sel;
     if (same) return;
@@ -146,6 +153,7 @@ export class Panels {
         const li = document.createElement('li');
         const b = Object.assign(document.createElement('button'), { textContent: o.name });
         b.ariaPressed = String(s.sel.has(o.id));
+        b.disabled = !!o.hidden;
         b.onclick = (e) => {
           const add = e.shiftKey || this.multi;
           const sel = new Set(add ? s.sel : []);
@@ -154,7 +162,13 @@ export class Panels {
           this.store.select({ sel, edit: null, elems: new Set() });
           ($('outliner').children[s.objects.indexOf(o)].firstChild as HTMLElement).focus();
         };
-        li.append(b);
+        const eye = Object.assign(document.createElement('button'), { ariaLabel: `${o.name} ${o.hidden ? '보이기' : '숨기기'}`, title: o.hidden ? '보이기' : '숨기기' });
+        eye.append(icon(o.hidden ? 'hidden' : 'view'));
+        eye.onclick = () => {
+          this.store.setHidden(o.id, !o.hidden);
+          ($('outliner').children[s.objects.indexOf(o)].lastChild as HTMLElement).focus();
+        };
+        li.append(b, eye);
         return li;
       }),
     );

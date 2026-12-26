@@ -97,13 +97,13 @@ export class View {
   sync(s: State, sym: Axis | null): void {
     this.state = s;
     for (const [id, p] of this.parts)
-      if (!s.objects.some((o) => o.id === id)) {
+      if (!s.objects.some((o) => o.id === id && !o.hidden)) {
         this.scene.remove(p.mesh);
         p.mesh.geometry.dispose();
         p.mesh.material.dispose();
         this.parts.delete(id);
       }
-    for (const o of s.objects) this.syncPart(o);
+    for (const o of s.objects) if (!o.hidden) this.syncPart(o);
     this.drawOverlay(s, sym);
     if (!this.gizmo.dragging) this.placeGizmo(s);
     this.render();
@@ -342,7 +342,7 @@ export class View {
   }
 
   boxObjects(r: Rect): number[] {
-    return this.state.objects.filter((o) => this.worldVerts(o).some((p) => this.inRect(p, r))).map((o) => o.id);
+    return this.state.objects.filter((o) => !o.hidden && this.worldVerts(o).some((p) => this.inRect(p, r))).map((o) => o.id);
   }
 
   private inRect(p: THREE.Vector3, r: Rect): boolean {
