@@ -7,6 +7,7 @@ interface Host {
 }
 const host = (globalThis as { claude?: Host }).claude;
 const downloads = host?.use('downloads');
+export const inClaude = !!host;
 /** 그 통로가 그대로 받아 주는 형식. 나머지는 zip 으로 싼다 */
 const PLAIN = /\.(stl|json)$/;
 
@@ -32,6 +33,16 @@ export async function saveFiles(files: OutFile[], zipName: string): Promise<stri
       throw e;
     }
     return out.name;
+  }
+  // 아이폰 홈 화면 앱은 내려받기가 불안정해서 공유 창(파일에 저장, AirDrop …)을 연다
+  const file = new File([data], out.name, { type: data.type });
+  if ((navigator as { standalone?: boolean }).standalone && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return out.name;
+    } catch (e) {
+      if ((e as DOMException).name === 'AbortError') return null; // 그 밖의 실패는 내려받기로 넘어간다
+    }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(data);

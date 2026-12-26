@@ -7,7 +7,7 @@ import { applyDelta, objMatrix } from './core/transform';
 import { loadAuto, saveAuto } from './io/autosave';
 import { exportAs, IMPORT_TYPES, importFiles, type ExportFormat } from './io/formats';
 import { fromProject, toProject } from './io/project';
-import { saveFiles } from './io/save';
+import { inClaude, saveFiles } from './io/save';
 import { $, Panels } from './ui/panels';
 import { Modal, SNAP } from './view/modal';
 import { View } from './view/view';
@@ -431,3 +431,8 @@ try {
   store.reset(starter());
   fail('자동 저장본을 읽지 못했습니다. 이번 작업은 프로젝트 저장으로 남겨 주세요', e);
 }
+
+// 앱으로 설치해 쓰기 (PWA). claude.ai 페이지 안에서는 서비스 워커를 쓸 수 없다
+if (import.meta.env.PROD && !inClaude && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);
+// 저장 공간이 모자랄 때 브라우저가 자동 저장본을 먼저 지우지 않게 부탁한다
+if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.();
