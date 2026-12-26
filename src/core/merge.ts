@@ -1,6 +1,6 @@
 /** 고른 점들을 가운데 한 점으로 모은다 */
 import { compact, type Face, type Mesh, type V3 } from './mesh';
-import { pairsOf, type Axis } from './mirror';
+import { pairsOf, type Axes } from './mirror';
 
 /** 같은 점을 두 번 지나는 둘레를 그 점에서 끊는다. 넓이가 없는 조각은 버린다 */
 function loops(v: number[]): number[][] {
@@ -11,15 +11,20 @@ function loops(v: number[]): number[][] {
   return v.length > 2 ? [v] : [];
 }
 
-/** at 은 모인 점의 번호. 대칭이면 건너편은 건너편끼리 모으고, 양쪽을 다 골랐으면 가운데로 모은다 */
-export function mergeVerts(m: Mesh, picked: ReadonlySet<number>, sym: Axis | null): { mesh: Mesh; at: number } {
-  const twins = new Set(sym === null ? [] : [...picked].flatMap((v) => pairsOf(m, sym).get(v) ?? []));
-  const groups = [...picked].some((v) => twins.has(v)) ? [new Set([...picked, ...twins])] : [picked, twins];
+/** at 은 모인 점의 번호. 대칭이면 건너편은 건너편끼리 모으고, 서로 겹치면 한데 모은다 */
+export function mergeVerts(m: Mesh, picked: ReadonlySet<number>, sym: Axes): { mesh: Mesh; at: number } {
+  const images = [picked];
+  for (const axis of sym) images.push(...images.map((g) => new Set([...g].flatMap((v) => pairsOf(m, axis).get(v) ?? []))));
+  let groups: ReadonlySet<number>[] = [];
+  for (const g of images) {
+    const hit = groups.filter((h) => [...g].some((v) => h.has(v)));
+    groups = [...groups.filter((h) => !hit.includes(h)), new Set([...hit, g].flatMap((h) => [...h]))];
+  }
   const verts = [...m.verts];
   const to = new Map<number, number>();
   for (const g of groups)
     for (const v of g) {
-      if (!to.size || !to.has(v)) for (const w of g) to.set(w, v);
+      if (!to.has(v)) for (const w of g) to.set(w, v);
       if (to.get(v) === v) verts[v] = [0, 1, 2].map((c) => [...g].reduce((s, w) => s + m.verts[w][c], 0) / g.size) as V3;
     }
   const faces: Face[] = [];

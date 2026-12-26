@@ -96,10 +96,9 @@ export class Panels {
     disable('edit', !o);
     $('elem-modes').hidden = !editing;
     const { sym } = this.store;
-    $('sym').querySelector('b')!.textContent = sym === null ? '' : 'XYZ'[sym];
-    $('sym').ariaPressed = String(sym !== null);
-    press('sym-off', sym === null);
-    for (const i of [0, 1, 2]) press(`sym-${'xyz'[i]}`, sym === i);
+    $('sym').querySelector('b')!.textContent = sym.map((i) => 'XYZ'[i]).join('');
+    $('sym').ariaPressed = String(sym.length > 0);
+    for (const i of [0, 1, 2] as const) press(`sym-${'xyz'[i]}`, sym.includes(i));
     disable('symmetrize', !o);
     disable('mirror-copy', editing || !s.sel.size);
     const brushing = this.brush.active;

@@ -1,7 +1,7 @@
 /** 점을 늘리는 연산: 면 나누기와 한 바퀴 자르기(루프 컷) */
 import { Line3, Vector3 } from 'three';
 import { edgeKey, edgeVerts, faceEdges, meshEdges, type Elems, type Face, type Mesh, type V3 } from './mesh';
-import { flip, type Axis } from './mirror';
+import { flip, type Axes } from './mirror';
 
 const mix = (a: V3, b: V3, t: number): V3 => a.map((n, i) => n + (b[i] - n) * t) as V3;
 
@@ -93,21 +93,26 @@ export function loopCut(m: Mesh, key: string, t: number): { mesh: Mesh; line: st
   return { mesh: { verts, faces }, line, through: [...through.keys()] };
 }
 
-/** 자른 뒤, 거울 건너편이 아직 안 잘렸으면 그쪽도 자른다 */
-export function loopCutSym(m: Mesh, key: string, t: number, sym: Axis | null): { mesh: Mesh; line: string[] } | null {
-  const one = loopCut(m, key, t);
-  if (!one || sym === null) return one;
-  const at = new Vector3(...flip(mix(...(edgeVerts(key).map((i) => m.verts[i]) as [V3, V3]), t), sym));
-  if (one.mesh.verts.some((v) => at.distanceToSquared(new Vector3(...v)) < 1e-8)) return one;
-  for (const k of meshEdges(one.mesh)) {
-    const seg = new Line3(...(edgeVerts(k).map((i) => new Vector3(...one.mesh.verts[i])) as [Vector3, Vector3]));
-    if (seg.closestPointToPoint(at, true, new Vector3()).distanceToSquared(at) > 1e-8) continue;
-    const two = loopCut(one.mesh, k, seg.closestPointToPointParameter(at, true));
-    // 두 번째 선이 첫 선을 가로지르면 첫 선의 토막 이름이 바뀐다. 남아 있는 것만 보인다
-    if (two) {
-      const edges = meshEdges(two.mesh);
-      return { mesh: two.mesh, line: [...one.line, ...two.line].filter((e) => edges.has(e)) };
+/** 자른 뒤, 켠 축마다 거울 건너편이 아직 안 잘렸으면 그쪽도 자른다 */
+export function loopCutSym(m: Mesh, key: string, t: number, sym: Axes): { mesh: Mesh; line: string[] } | null {
+  let done: { mesh: Mesh; line: string[] } | null = loopCut(m, key, t);
+  if (!done) return null;
+  const spots = [mix(...(edgeVerts(key).map((i) => m.verts[i]) as [V3, V3]), t)];
+  for (const axis of sym) spots.push(...spots.map((p) => flip(p, axis)));
+  for (const spot of spots.slice(1)) {
+    const { mesh, line }: { mesh: Mesh; line: string[] } = done;
+    const at = new Vector3(...spot);
+    if (mesh.verts.some((v) => at.distanceToSquared(new Vector3(...v)) < 1e-8)) continue;
+    for (const k of meshEdges(mesh)) {
+      const seg = new Line3(...(edgeVerts(k).map((i) => new Vector3(...mesh.verts[i])) as [Vector3, Vector3]));
+      if (seg.closestPointToPoint(at, true, new Vector3()).distanceToSquared(at) > 1e-8) continue;
+      const next = loopCut(mesh, k, seg.closestPointToPointParameter(at, true));
+      if (!next) continue;
+      // 새 선이 앞의 선을 가로지르면 앞 선의 토막 이름이 바뀐다. 남아 있는 것만 보인다
+      const edges = meshEdges(next.mesh);
+      done = { mesh: next.mesh, line: [...line, ...next.line].filter((e) => edges.has(e)) };
+      break;
     }
   }
-  return one;
+  return done;
 }

@@ -1,6 +1,6 @@
 /** 편집 상태와 실행 취소. 상태는 불변이라 기록은 참조만 쌓는다 */
 import type { ElemMode, Elems, Mesh, V3 } from './mesh';
-import { twins, type Axis } from './mirror';
+import { twins, type Axes } from './mirror';
 
 export interface Obj {
   id: number;
@@ -28,8 +28,8 @@ const LIMIT = 200;
 
 export class Store {
   state: State = { objects: [], sel: new Set(), edit: null, mode: 'face', elems: new Set() };
-  /** 편집할 때 건너편도 함께 바꿀 축. 도구 설정이라 실행 취소에 들어가지 않는다 */
-  sym: Axis | null = null;
+  /** 편집할 때 건너편도 함께 바꿀 축들. 도구 설정이라 실행 취소에 들어가지 않는다 */
+  sym: Axes = [];
   private history: State[] = [this.state];
   private at = 0;
   private readonly listeners: ((saved: boolean) => void)[] = [];
@@ -97,13 +97,13 @@ export class Store {
   get editing(): Obj | undefined {
     return this.state.objects.find((o) => o.id === this.state.edit);
   }
-  setSym(axis: Axis | null): void {
-    this.sym = axis;
+  setSym(axes: Axes): void {
+    this.sym = axes;
     this.emit(false);
   }
   /** 요소와 (대칭이 켜져 있으면) 그 건너편 */
   withTwins(m: Mesh, mode: ElemMode, elems: Elems): Set<string> {
-    return new Set([...elems, ...(this.sym === null ? [] : twins(m, mode, elems, this.sym))]);
+    return twins(m, mode, elems, this.sym);
   }
   setHidden(id: number, hidden: boolean): void {
     const s = this.state;

@@ -8,6 +8,8 @@ import type { Obj } from './store';
 
 /** 0 X (좌우), 1 Y (위아래), 2 Z (앞뒤) */
 export type Axis = 0 | 1 | 2;
+/** 켜 둔 축들. 비었으면 대칭을 쓰지 않는다 */
+export type Axes = readonly Axis[];
 /** 점 번호 → 짝의 번호. 거울 위의 점은 자기 자신, 짝이 없으면 빠져 있다 */
 export type Pairs = ReadonlyMap<number, number>;
 
@@ -34,71 +36,82 @@ function pairByPlace(m: Mesh, axis: Axis, skip: ReadonlySet<number> = new Set())
   return pairs;
 }
 
-const cache = new WeakMap<Mesh, { axis: Axis; pairs: Pairs }>();
-
-export function pairsOf(m: Mesh, axis: Axis): Pairs {
-  let c = cache.get(m);
-  if (c?.axis !== axis) cache.set(m, (c = { axis, pairs: pairByPlace(m, axis) }));
-  return c.pairs;
-}
+const cache = new WeakMap<Mesh, Map<Axis, Pairs>>();
 
 /** 점 번호가 그대로인 새 메시에 짝을 물려준다 */
-export const keepPairs = (m: Mesh, axis: Axis, pairs: Pairs): void => void cache.set(m, { axis, pairs });
+function keepPairs(m: Mesh, axis: Axis, pairs: Pairs): void {
+  if (!cache.has(m)) cache.set(m, new Map());
+  cache.get(m)!.set(axis, pairs);
+}
 
-/** 점들을 새 자리로 옮긴다. sym 을 주면 짝도 뒤집힌 자리로 간다. 양쪽을 다 옮기면 side(+1, -1) 쪽이 이끈다 */
-export function moveVerts(m: Mesh, moved: ReadonlyMap<number, V3>, sym: Axis | null, side = 1): Mesh {
-  const verts = [...m.verts];
-  if (sym === null) {
-    for (const [i, p] of moved) verts[i] = p;
-    return { ...m, verts };
+export function pairsOf(m: Mesh, axis: Axis): Pairs {
+  if (!cache.get(m)?.has(axis)) keepPairs(m, axis, pairByPlace(m, axis));
+  return cache.get(m)!.get(axis)!;
+}
+
+/** 거울상끼리 견주어 a 가 이끄는 쪽이면 양수, b 면 음수. 축마다 + 쪽이 이끌고, side 로 뒤집는다 */
+export function lead(a: V3, b: V3, axes: Axes, side = (_: Axis): number => 1): number {
+  for (const axis of axes) {
+    const gap = (a[axis] - b[axis]) * side(axis);
+    if (Math.abs(gap) > EPS) return gap;
   }
-  const pairs = pairsOf(m, sym);
-  for (const [i, p] of moved) {
-    const twin = pairs.get(i);
-    if (twin === i) {
-      verts[i] = p.map((n, c) => (c === sym ? 0 : n)) as V3; // 거울 위의 점은 거울을 벗어나지 않는다
-      continue;
-    }
-    if (twin !== undefined && moved.has(twin)) {
-      const gap = (m.verts[i][sym] - m.verts[twin][sym]) * side;
-      if (gap < 0 || (gap === 0 && i > twin)) continue;
-    }
-    verts[i] = p;
-    if (twin !== undefined) verts[twin] = flip(p, sym);
+  return 0;
+}
+
+/** 점들을 새 자리로 옮기고, 켠 축마다 짝도 뒤집힌 자리로 보낸다. 짝을 함께 옮기면 center 점이 있는 쪽이 이끈다 */
+export function moveVerts(m: Mesh, moved: ReadonlyMap<number, V3>, sym: Axes, center?: number): Mesh {
+  const verts = [...m.verts];
+  const pairs = sym.map((axis) => [axis, pairsOf(m, axis)] as const);
+  const side = (axis: Axis): number => (center !== undefined && m.verts[center][axis] < 0 ? -1 : 1);
+  for (const [i, to] of moved) {
+    // 거울 위의 점은 거울을 벗어나지 않는다
+    const p = to.map((n, c) => (pairs.some(([axis, of]) => axis === c && of.get(i) === i) ? 0 : n)) as V3;
+    // 도는 동안 넣은 것도 이어서 돌므로, 두 축을 켜면 대각선 건너편까지 닿는다
+    const images = new Map([[i, p]]);
+    for (const [v, q] of images)
+      for (const [axis, of] of pairs) {
+        const twin = of.get(v);
+        if (twin !== undefined && !images.has(twin)) images.set(twin, flip(q, axis));
+      }
+    const follows = [...images.keys()].some((j) => j !== i && moved.has(j) && (lead(m.verts[i], m.verts[j], sym, side) || j - i) < 0);
+    if (!follows) for (const [v, q] of images) verts[v] = q;
   }
   const mesh = { ...m, verts };
-  keepPairs(mesh, sym, pairs);
+  for (const [axis, of] of pairs) keepPairs(mesh, axis, of);
   return mesh;
 }
 
 /** 돌출 직후에는 새 점이 옛 점과 한 자리에 겹쳐 자리로는 못 찾는다. made(옛 점 → 새 점)로 짝을 옮긴다 */
-export function pairExtruded(before: Mesh, after: Mesh, axis: Axis, made: ReadonlyMap<number, number>): void {
-  const old = pairsOf(before, axis);
-  const pairs = pairByPlace(after, axis, new Set(made.values()));
-  for (const [from, to] of made) {
-    const twin = made.get(old.get(from) ?? -1);
-    if (twin !== undefined) pairs.set(to, twin);
+export function pairExtruded(before: Mesh, after: Mesh, axes: Axes, made: ReadonlyMap<number, number>): void {
+  for (const axis of axes) {
+    const old = pairsOf(before, axis);
+    const pairs = pairByPlace(after, axis, new Set(made.values()));
+    for (const [from, to] of made) {
+      const twin = made.get(old.get(from) ?? -1);
+      if (twin !== undefined) pairs.set(to, twin);
+    }
+    keepPairs(after, axis, pairs);
   }
-  keepPairs(after, axis, pairs);
 }
 
-/** 선택한 요소의 건너편 요소 */
-export function twins(m: Mesh, mode: ElemMode, elems: Elems, axis: Axis): Set<string> {
-  const pairs = pairsOf(m, axis);
-  const move = (vs: number[]): number[] | null => {
+/** 선택한 요소와, 켠 축마다 그 건너편 요소 */
+export function twins(m: Mesh, mode: ElemMode, elems: Elems, axes: Axes): Set<string> {
+  const move = (vs: number[], pairs: Pairs): number[] | null => {
     const out = vs.map((v) => pairs.get(v));
     return out.includes(undefined) ? null : (out as number[]);
   };
-  const out = new Set<string>();
+  const out = new Set(elems);
+  if (!axes.length) return out;
   const sorted = (v: number[]): string => [...v].sort((a, b) => a - b).join();
   const faces = mode === 'face' ? new Map(m.faces.map((f, i) => [sorted(f.v), String(i)])) : null;
   const edges = mode === 'edge' ? meshEdges(m) : null;
-  for (const e of elems) {
-    const v = move(faces ? m.faces[+e].v : edges ? edgeVerts(e) : [+e]);
-    if (!v) continue;
-    const key = faces ? faces.get(sorted(v)) : edges ? edgeKey(v[0], v[1]) : String(v[0]);
-    if (key !== undefined && (!edges || edges.has(key))) out.add(key);
-  }
+  for (const e of out)
+    for (const axis of axes) {
+      const v = move(faces ? m.faces[+e].v : edges ? edgeVerts(e) : [+e], pairsOf(m, axis));
+      if (!v) continue;
+      const key = faces ? faces.get(sorted(v)) : edges ? edgeKey(v[0], v[1]) : String(v[0]);
+      if (key !== undefined && (!edges || edges.has(key))) out.add(key);
+    }
   return out;
 }
 

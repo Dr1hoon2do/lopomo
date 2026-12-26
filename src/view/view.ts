@@ -6,7 +6,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { edgeVerts, elemVerts, faceEdges, meshEdges, type ElemMode, type Mesh } from '../core/mesh';
-import { twins, type Axis } from '../core/mirror';
+import { twins, type Axes, type Axis } from '../core/mirror';
 import type { Obj, State } from '../core/store';
 import { objMatrix, pivotOf, selectedPoints } from '../core/transform';
 import { flatGeometry } from '../io/geometry';
@@ -94,7 +94,7 @@ export class View {
     });
   }
 
-  sync(s: State, sym: Axis | null): void {
+  sync(s: State, sym: Axes): void {
     this.state = s;
     for (const [id, p] of this.parts)
       if (!s.objects.some((o) => o.id === id && !o.hidden)) {
@@ -159,7 +159,7 @@ export class View {
     return p;
   }
 
-  private drawOverlay(s: State, sym: Axis | null): void {
+  private drawOverlay(s: State, sym: Axes): void {
     this.overlay.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.overlay.clear();
     for (const o of s.objects) {
@@ -174,8 +174,8 @@ export class View {
         g.add(this.lines(o.mesh, edges, PICK, 2));
         continue;
       }
-      const twin = new Set(sym === null ? [] : [...twins(o.mesh, s.mode, s.elems, sym)].filter((e) => !s.elems.has(e)));
-      if (sym !== null) g.add(this.mirrorPlane(o.mesh, sym));
+      const twin = new Set([...twins(o.mesh, s.mode, s.elems, sym)].filter((e) => !s.elems.has(e)));
+      for (const axis of sym) g.add(this.mirrorPlane(o.mesh, axis));
       // 고른 것은 빼고 그린다. 같은 자리에 겹치면 얼룩진다
       g.add(this.lines(o.mesh, s.mode === 'edge' ? [...edges].filter((k) => !s.elems.has(k) && !twin.has(k)) : edges, INK, 1.25));
       if (s.mode === 'vert') g.add(this.points(o.mesh, [...o.mesh.verts.keys()].filter((i) => !s.elems.has(String(i)) && !twin.has(String(i))), INK, 7));

@@ -67,9 +67,10 @@ header { grid-area: top; display: flex; align-items: center; padding: 0 4px; bor
 h1 { margin: 0 14px 0 8px; font-size: 19px; font-weight: 800; letter-spacing: -0.04em; }
 .group { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--well); }
 .group button { min-height: 36px; }
-/* 그림 버튼 */
+/* 고르는 버튼은 글자, 도구 버튼은 그림 */
 .i { flex: none; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 header button, nav button, #float button, #tabs button, #outliner button + button { display: grid; place-items: center; min-width: 42px; min-height: 38px; padding: 0; }
+header button, #float button { padding: 0 7px; }
 .wide { display: none; }
 .space { flex: 1; }
 
@@ -101,6 +102,7 @@ header button, nav button, #float button, #tabs button, #outliner button + butto
 
 nav { grid-area: tools; display: flex; gap: 2px; padding: 4px; border-top: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 nav button { flex: 1 1 0; min-width: 0; }
+nav button.brush { flex: none; padding: 0 4px; font-size: 14px; white-space: nowrap; }
 body:not(.brushing) nav > .brush, body.brushing nav > :not(.brush) { display: none; }
 input[type='range'] { flex: 3 1 0; min-width: 0; height: 38px; margin: 0 8px; accent-color: var(--mat); touch-action: none; }
 nav hr { flex: none; width: 1px; height: auto; margin: 8px 1px; border: 0; background: var(--line); }
@@ -109,9 +111,8 @@ main { grid-area: view; position: relative; overflow: hidden; background: var(--
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
 #float { position: absolute; inset: auto 0 10px; display: flex; justify-content: center; gap: 8px; pointer-events: none; }
 #float .group { background: var(--card); pointer-events: auto; }
-#sym { grid-auto-flow: column; gap: 3px; }
+#sym { grid-auto-flow: column; gap: 4px; }
 #sym b:empty { display: none; }
-#sym:not(:has(b:empty)) { padding: 0 8px; }
 #sym-menu p { margin: 4px 12px 10px; max-width: 250px; font-size: 14px; color: var(--soft); }
 #sym-menu .group button { justify-content: center; padding: 0 8px; }
 #marquee { position: absolute; border: 1px solid var(--pick); background: #ffc93c26; pointer-events: none; }
@@ -208,9 +209,10 @@ body[data-sheet='list'] section[data-sheet='list'], body[data-sheet='props'] sec
 
 /* 눕힌 휴대폰: 세로가 모자라니 도구는 왼쪽, 시트는 오른쪽에 세운다 */
 @media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px) {
-  body { grid-template: 'top top top' 40px 'tools view sheet' minmax(0, 1fr) / 50px minmax(0, 1fr) auto; }
+  body { grid-template: 'top top top' 40px 'tools view sheet' minmax(0, 1fr) / 58px minmax(0, 1fr) auto; }
   nav { flex-direction: column; border: 0; border-right: 1px solid var(--line); overflow: hidden auto; }
   nav button { min-height: 28px; max-height: 44px; }
+  nav button.brush { padding: 0; font-size: 13px; letter-spacing: -0.04em; }
   input[type='range'] { flex: none; width: 100%; margin: 0; }
   nav hr { width: auto; height: 1px; margin: 2px 6px; }
   aside { width: 290px; max-height: none; border: 0; border-left: 1px solid var(--line); }
@@ -222,8 +224,9 @@ body[data-sheet='list'] section[data-sheet='list'], body[data-sheet='props'] sec
   body { grid-template: 'top top top' 48px 'tools view side' minmax(0, 1fr) 'status status status' 30px / 58px minmax(0, 1fr) 268px; }
   header { gap: 2px; padding: 0 10px; }
   .group { margin-left: 10px; }
-  nav { flex-direction: column; padding: 8px; border: 0; border-right: 1px solid var(--line); overflow: hidden auto; }
+  nav { flex-direction: column; padding: 8px 4px; border: 0; border-right: 1px solid var(--line); overflow: hidden auto; }
   nav button { flex: none; }
+  nav button.brush { padding: 0; font-size: 13px; letter-spacing: -0.04em; }
   input[type='range'] { flex: none; width: 100%; margin: 0; }
   nav hr { width: 100%; height: 1px; margin: 6px 0; }
   #float { inset: 12px auto auto 12px; }

@@ -61,7 +61,7 @@ describe('베벨', () => {
   it('양쪽을 함께 깎으면 대칭이 지켜진다', () => {
     const m = split(PRIMITIVES.sphere.make(8, 0));
     for (const k of [...meshEdges(m)].slice(0, 40)) {
-      const b = bevel(m, 'edge', new Set([k, ...twins(m, 'edge', new Set([k]), 0)]))!;
+      const b = bevel(m, 'edge', new Set([k, ...twins(m, 'edge', new Set([k]), [0])]))!;
       expect(isSymmetric(b.at(b.max / 2).mesh, 0)).toBe(true);
     }
   });
@@ -69,25 +69,25 @@ describe('베벨', () => {
 
 describe('병합', () => {
   it('정육면체 윗면을 모으면 피라미드가 된다', () => {
-    const { mesh, at } = mergeVerts(cube(), new Set([2, 3, 6, 7]), null);
+    const { mesh, at } = mergeVerts(cube(), new Set([2, 3, 6, 7]), []);
     expect([mesh.verts.length, mesh.faces.length]).toEqual([5, 5]);
     expect(mesh.verts[at]).toEqual([0, 0.5, 0]);
     expect(isClosed(mesh)).toBe(true);
     expect(volume(mesh)).toBeCloseTo(1 / 3);
   });
   it('대칭이면 건너편은 건너편끼리 모인다', () => {
-    const { mesh } = mergeVerts(cube(), new Set([3, 7]), 0);
+    const { mesh } = mergeVerts(cube(), new Set([3, 7]), [0]);
     expect(mesh.verts).toHaveLength(6);
     expect(isClosed(mesh) && isSymmetric(mesh, 0)).toBe(true);
-    expect(mergeVerts(cube(), new Set([2, 3, 7]), 0).mesh.verts).toHaveLength(5);
+    expect(mergeVerts(cube(), new Set([2, 3, 7]), [0]).mesh.verts).toHaveLength(5);
   });
   it('어떤 두 점을 모아도 틈이 없고, 다 모으면 남는 면이 없다', () => {
     for (const [name, m] of shapes())
       for (const k of meshEdges(m)) {
-        const { mesh } = mergeVerts(m, new Set(k.split('_').map(Number)), null);
+        const { mesh } = mergeVerts(m, new Set(k.split('_').map(Number)), []);
         expect(isClosed(mesh), `${name} ${k}`).toBe(true);
       }
-    expect(mergeVerts(cube(), new Set(cube().verts.keys()), null).mesh.faces).toEqual([]);
-    expect(isClosed(mergeVerts(cube(), new Set([0, 3]), null).mesh)).toBe(true); // 마주 보는 두 점
+    expect(mergeVerts(cube(), new Set(cube().verts.keys()), []).mesh.faces).toEqual([]);
+    expect(isClosed(mergeVerts(cube(), new Set([0, 3]), []).mesh)).toBe(true); // 마주 보는 두 점
   });
 });

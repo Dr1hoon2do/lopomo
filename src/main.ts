@@ -3,10 +3,10 @@ import { Matrix3, TOUCH, Vector2, Vector3 } from 'three';
 import { bevel } from './core/bevel';
 import { subdivideFaces } from './core/cut';
 import { removeElems } from './core/dissolve';
-import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh } from './core/mesh';
+import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh, type V3 } from './core/mesh';
 import { selectLoops } from './core/loop';
 import { mergeVerts } from './core/merge';
-import { isSymmetric, mirrorObj, pairExtruded, symmetrize, twins, type Axis } from './core/mirror';
+import { isSymmetric, lead, mirrorObj, pairExtruded, symmetrize, twins, type Axes, type Axis } from './core/mirror';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
 import { applyDelta, objMatrix } from './core/transform';
@@ -184,10 +184,10 @@ function pickLoop(): void {
   store.select({ elems });
 }
 
-function leads(m: Mesh, face: string, picked: ReadonlySet<string>, axis: Axis): boolean {
-  const [twin] = twins(m, 'face', new Set([face]), axis);
-  const at = (i: string): number => m.faces[+i].v.reduce((n, v) => n + m.verts[v][axis], 0);
-  return twin === undefined || twin === face || !picked.has(twin) || at(face) > 0;
+/** 거울상을 함께 골랐을 때 + 쪽 면인가 */
+function leads(m: Mesh, face: string, picked: ReadonlySet<string>): boolean {
+  const at = (i: string): V3 => [0, 1, 2].map((c) => m.faces[+i].v.reduce((n, v) => n + m.verts[v][c], 0)) as V3;
+  return ![...twins(m, 'face', new Set([face]), store.sym)].some((i) => picked.has(i) && lead(at(face), at(i), store.sym) < 0);
 }
 
 function extrude(): void {
@@ -197,11 +197,10 @@ function extrude(): void {
   const faces = convertElems(o.mesh, s.mode, 'face', s.elems);
   if (faces.size) {
     // 양쪽 짝을 다 골랐으면 + 쪽 면의 방향으로 뽑는다 (둘을 더하면 서로 지워진다)
-    const lead = store.sym === null ? [...faces] : [...faces].filter((i) => leads(o.mesh, i, faces, store.sym!));
-    const dir = lead.reduce((n, i) => n.add(faceNormal(o.mesh, o.mesh.faces[+i])), new Vector3()).applyMatrix3(new Matrix3().getNormalMatrix(objMatrix(o))).normalize();
+    const dir = [...faces].filter((i) => leads(o.mesh, i, faces)).reduce((n, i) => n.add(faceNormal(o.mesh, o.mesh.faces[+i])), new Vector3()).applyMatrix3(new Matrix3().getNormalMatrix(objMatrix(o))).normalize();
     const all = store.withTwins(o.mesh, 'face', faces);
     const mesh = extrudeFaces(o.mesh, all);
-    if (store.sym !== null) pairExtruded(o.mesh, mesh, store.sym, new Map([...all].flatMap((i) => o.mesh.faces[+i].v.map((v, k) => [v, mesh.faces[+i].v[k]] as const))));
+    pairExtruded(o.mesh, mesh, store.sym, new Map([...all].flatMap((i) => o.mesh.faces[+i].v.map((v, k) => [v, mesh.faces[+i].v[k]] as const))));
     modal.start('move', { ...s, objects: replaceObj(s.objects, o.id, { mesh }), mode: 'face', elems: faces }, dir);
     return;
   }
@@ -209,7 +208,7 @@ function extrude(): void {
   if (!edges.size) return toast('점 하나는 돌출할 수 없습니다. 선이나 면을 고르세요.');
   const mesh = extrudeEdges(o.mesh, store.withTwins(o.mesh, 'edge', edges));
   const made = new Map(mesh.faces.slice(o.mesh.faces.length).flatMap(({ v: [a, b, b2, a2] }) => [[a, a2], [b, b2]] as const));
-  if (store.sym !== null) pairExtruded(o.mesh, mesh, store.sym, made);
+  pairExtruded(o.mesh, mesh, store.sym, made);
   const elems = new Set([...edges].map((e) => edgeKey(...(edgeVerts(e).map((v) => made.get(v)!) as [number, number]))));
   modal.start('move', { ...s, objects: replaceObj(s.objects, o.id, { mesh }), mode: 'edge', elems });
 }
@@ -224,31 +223,41 @@ function duplicate(): void {
 
 const SIDES = ['오른쪽', '위쪽', '앞쪽'];
 
-function setSym(axis: Axis): void {
-  store.setSym(axis);
+function toggleSym(axis: Axis): void {
+  const on = !store.sym.includes(axis);
+  store.setSym(([0, 1, 2] as const).filter((i) => (i === axis ? on : store.sym.includes(i))));
+  if (!on) return;
   const o = store.editing ?? store.active;
   if (o && !isSymmetric(o.mesh, axis)) toast('모양이 대칭이 아니라서 짝이 있는 부분만 함께 바뀝니다. 대칭 메뉴에서 모양을 맞출 수 있습니다.');
   else if (store.state.edit === null) toast('대칭을 켰습니다. 편집에서 한쪽을 만지면 반대쪽도 바뀝니다.');
 }
 
+/** 메뉴의 맞추기와 복제가 쓸 축. 켠 것이 없으면 좌우 */
+const symAxes = (): Axes => (store.sym.length ? store.sym : [0]);
+
 function makeSymmetric(): void {
   const o = store.editing ?? store.active;
   if (!o) return;
-  const axis = store.sym ?? 0;
-  const mesh = symmetrize(o.mesh, axis);
-  if (!mesh.faces.length) return toast(`${SIDES[axis]} 절반에 면이 없어서 맞출 수 없습니다.`);
+  const axes = symAxes();
+  const from = axes.map((i) => SIDES[i]).join(', ');
+  const mesh = axes.reduce(symmetrize, o.mesh);
+  if (!mesh.faces.length) return toast(`${from} 절반에 면이 없어서 맞출 수 없습니다.`);
   store.commit({ objects: replaceObj(store.state.objects, o.id, { mesh }), elems: new Set() });
-  store.setSym(axis);
-  toast(`${SIDES[axis]} 모양을 반대쪽에 그대로 옮겼습니다.`);
+  store.setSym(axes);
+  toast(`${from} 모양을 반대쪽에 그대로 옮겼습니다.`);
 }
 
 function mirrorCopy(): void {
   const s = store.state;
-  const axis = store.sym ?? 0;
-  const from = s.objects.filter((o) => s.sel.has(o.id) && Math.abs(o.pos[axis]) > 1e-4);
-  if (!from.length) return toast('가운데에 있으면 복제해도 겹칩니다. 먼저 옆으로 옮기세요.');
+  const made = s.objects.filter((o) => s.sel.has(o.id)).flatMap((o) => {
+    const all = [o];
+    // 거울 위에 있으면 복제해도 겹치므로 그 축은 건너뛴다
+    for (const axis of symAxes()) if (Math.abs(o.pos[axis]) > 1e-4) all.push(...all.map((x) => mirrorObj(x, axis)));
+    return all.slice(1);
+  });
+  if (!made.length) return toast('가운데에 있으면 복제해도 겹칩니다. 먼저 옆으로 옮기세요.');
   const first = store.nextId();
-  const copies = from.map((o, i) => ({ ...mirrorObj(o, axis), id: first + i, name: `${o.name} 대칭` }));
+  const copies = made.map((o, i) => ({ ...o, id: first + i, name: `${o.name} 대칭` }));
   store.commit({ objects: [...s.objects, ...copies], sel: new Set(copies.map((o) => o.id)) });
 }
 
@@ -367,10 +376,9 @@ const COMMANDS: Record<string, () => void> = {
     panels.sync();
   },
   all: () => selectAll(true),
-  'sym-off': () => store.setSym(null),
-  'sym-x': () => setSym(0),
-  'sym-y': () => setSym(1),
-  'sym-z': () => setSym(2),
+  'sym-x': () => toggleSym(0),
+  'sym-y': () => toggleSym(1),
+  'sym-z': () => toggleSym(2),
   symmetrize: makeSymmetric,
   'mirror-copy': mirrorCopy,
   brush: toggleBrush,
@@ -397,8 +405,9 @@ const COMMANDS: Record<string, () => void> = {
 
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-cmd]'))
   b.addEventListener('click', () => {
-    b.closest<HTMLElement>('[popover]')?.hidePopover();
-    if (touchFirst && b.closest('nav')) toast(b.ariaLabel!, false, 1000); // 손가락에는 툴팁이 없어서 그림의 이름을 잠깐 보여 준다
+    // 대칭 축은 여럿 고를 수 있어서 메뉴를 열어 둔다
+    if (!b.matches('[data-cmd^=sym-]')) b.closest<HTMLElement>('[popover]')?.hidePopover();
+    if (touchFirst && b.matches('nav :has(svg)')) toast(b.ariaLabel!, false, 1000); // 손가락에는 툴팁이 없어서 그림의 이름을 잠깐 보여 준다
     COMMANDS[b.dataset.cmd!]();
   });
 for (const [id, p] of Object.entries(PRIMITIVES)) {
@@ -411,7 +420,7 @@ for (const [id, p] of Object.entries(PRIMITIVES)) {
   $('shapes').append(b);
 }
 // 조작법의 아이콘 설명은 화면에 있는 버튼에서 뽑는다
-for (const b of document.querySelectorAll('nav button, #float button, #tabs button')) {
+for (const b of document.querySelectorAll('header button:has(svg), nav button:has(svg)')) {
   const li = document.createElement('li');
   li.append(b.querySelector('svg')!.cloneNode(true), b.ariaLabel!);
   $('legend').append(li);

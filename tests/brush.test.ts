@@ -65,11 +65,11 @@ describe('한 바퀴 자르기', () => {
   });
   it('대칭이면 건너편도 자르고, 이미 대칭인 선은 한 번만 자른다', () => {
     const m = cube();
-    const two = loopCutSym(m, along(m, 0), 0.2, 0)!;
+    const two = loopCutSym(m, along(m, 0), 0.2, [0])!;
     expect(two.mesh.verts).toHaveLength(16);
     expect(isClosed(two.mesh) && isSymmetric(two.mesh, 0)).toBe(true);
-    expect(loopCutSym(m, along(m, 0), 0.5, 0)!.mesh.verts).toHaveLength(12);
-    expect(loopCutSym(m, along(m, 1), 0.2, 0)!.mesh.verts).toHaveLength(12);
+    expect(loopCutSym(m, along(m, 0), 0.5, [0])!.mesh.verts).toHaveLength(12);
+    expect(loopCutSym(m, along(m, 1), 0.2, [0])!.mesh.verts).toHaveLength(12);
   });
 });
 
@@ -79,7 +79,7 @@ describe('브러시', () => {
   it('잡은 점은 그대로 따라오고 멀수록 덜 움직인다', () => {
     const m = split(PRIMITIVES.plane.make(0, 0), 3);
     const c = at(m, [0, 0, 0]);
-    const out = grab(m, weightsAround(m, new Matrix4(), c, 0.3), c, new Vector3(0, 1, 0), null);
+    const out = grab(m, weightsAround(m, new Matrix4(), c, 0.3), c, new Vector3(0, 1, 0), []);
     const h = (x: number): number => out.verts[at(m, [x, 0, 0])][1];
     expect(h(0)).toBe(1);
     expect(h(0.125)).toBeGreaterThan(h(0.25));
@@ -95,11 +95,11 @@ describe('브러시', () => {
     for (const x of [0.5, -0.5, 0]) {
       const c = at(m, [x, 0.5, 0]);
       const w = weightsAround(m, new Matrix4(), c, 0.8);
-      const g = grab(m, w, c, new Vector3(0.2, 0.3, 0.1), 0);
+      const g = grab(m, w, c, new Vector3(0.2, 0.3, 0.1), [0]);
       expect(isSymmetric(g, 0)).toBe(true);
       expect(g.verts[c][1]).toBeCloseTo(0.8);
       expect(g.verts[c][0]).toBeCloseTo(x ? x + 0.2 : 0);
-      expect(isSymmetric(smooth(g, w, c, neighbors(g), 0), 0)).toBe(true);
+      expect(isSymmetric(smooth(g, w, c, neighbors(g), [0]), 0)).toBe(true);
     }
   });
   it('문지르면 튀어나온 점이 가라앉고, 평면의 테두리는 오그라들지 않는다', () => {
@@ -107,7 +107,7 @@ describe('브러시', () => {
     const c = at(m, [0, 0, 0]);
     m.verts[c] = [0, 1, 0];
     let s = m;
-    for (let i = 0; i < 20; i++) s = smooth(s, weightsAround(s, new Matrix4(), c, 5), c, neighbors(m), null);
+    for (let i = 0; i < 20; i++) s = smooth(s, weightsAround(s, new Matrix4(), c, 5), c, neighbors(m), []);
     expect(s.verts[c][1]).toBeLessThan(0.1);
     expect(Math.max(...s.verts.map((v) => v[0]))).toBeCloseTo(0.5);
     expect(s.verts[at(m, [0.5, 0, 0.5])]).toEqual([0.5, 0, 0.5]);

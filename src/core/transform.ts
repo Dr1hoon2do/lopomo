@@ -1,7 +1,7 @@
 /** 선택한 것을 옮기고 돌리고 키운다. 기즈모와 G/R/S 가 같은 함수를 쓴다 */
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { elemVerts, type V3 } from './mesh';
-import { moveVerts, type Axis } from './mirror';
+import { moveVerts, type Axes } from './mirror';
 import { replaceObj, type Obj, type State } from './store';
 
 export interface Delta {
@@ -31,7 +31,7 @@ export function pivotOf(s: State): Vector3 | null {
 export const nonZero = (n: number): number => (Math.abs(n) < 1e-4 ? 1e-4 : n);
 
 /** sym 을 주면 편집 모드에서 건너편 점이 거울처럼 따라 움직인다 */
-export function applyDelta(s: State, pivot: Vector3, d: Delta, sym: Axis | null = null): State {
+export function applyDelta(s: State, pivot: Vector3, d: Delta, sym: Axes = []): State {
   const place = (p: Vector3): V3 => p.sub(pivot).multiply(d.scale).applyQuaternion(d.turn).add(pivot).add(d.move).toArray();
   const o = editTarget(s);
   if (o) {
