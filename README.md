@@ -13,8 +13,10 @@ npm run build   # 타입 검사 후 dist/ 에 빌드
 
 ## 배포와 설치
 
-`main` 에 올리면 GitHub Actions(`.github/workflows/pages.yml`)가 테스트하고 빌드해서 정적 HTML 을 GitHub Pages 로 올린다.
-저장소 Settings > Pages 의 Source 는 "GitHub Actions" 여야 한다. 브랜치 배포나 "Static HTML" 템플릿은 빌드 전 소스를 올려서 동작하지 않는다.
+`main` 에 올리면 GitHub Actions(`.github/workflows/static.yml`)가 테스트하고 빌드해서 정적 HTML 을 GitHub Pages 로 올린다.
+저장소 Settings > Pages 의 Source 는 "GitHub Actions" 여야 한다. 브랜치 배포는 빌드 전 소스를 올려서 동작하지 않는다.
+
+주소: https://dr1hoon2do.github.io/lopomo/
 
 PWA 라서 브라우저 메뉴의 "홈 화면에 추가"로 설치하면 인터넷 없이도 열린다. 새 버전은 앱을 완전히 닫았다 다시 열면 바뀐다.
 
@@ -22,6 +24,7 @@ PWA 라서 브라우저 메뉴의 "홈 화면에 추가"로 설치하면 인터�
 
 - 기본 도형 추가, 이동·회전·크기 (화살표 끌기, PC 는 블렌더식 `G` `R` `S` + `X` `Y` `Z` + 숫자)
 - 점·선·면 선택과 돌출, 삭제, 면마다 색칠
+- 대칭 편집 (한쪽을 만지면 반대쪽도), 대칭으로 맞추기, 건너편에 뒤집어 복제
 - 실행 취소 200단계, 브라우저 자동 저장
 - 터치 조작과 단축키는 보기 → 조작법에 있다. Y 가 위쪽이고 1 칸은 1 m 다.
 
@@ -51,4 +54,4 @@ src/main.ts 명령, 단축키, 마우스
 
 ## 다음 단계
 
-인셋, 루프 컷, 베벨, 점 병합, 면 채우기, 미러. 애니메이션은 그 뒤에 정한다.
+인셋, 루프 컷, 베벨, 점 병합, 면 채우기. 애니메이션은 그 뒤에 정한다.

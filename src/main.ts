@@ -1,6 +1,7 @@
 /** 시작점: 화면·패널·입력을 묶고 명령을 실행한다 */
 import { Matrix3, TOUCH, Vector3 } from 'three';
-import { allElems, convertElems, deleteElems, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode } from './core/mesh';
+import { allElems, convertElems, deleteElems, edgeKey, edgeVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh } from './core/mesh';
+import { isSymmetric, mirrorObj, pairExtruded, symmetrize, twins, type Axis } from './core/mirror';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
 import { applyDelta, objMatrix } from './core/transform';
@@ -65,7 +66,7 @@ function saveNow(): void {
 addEventListener('visibilitychange', () => document.hidden && saveTimer && saveNow());
 
 store.onChange((saved) => {
-  view.sync(store.state);
+  view.sync(store.state, store.sym);
   panels.sync();
   showStatus();
   if (saved) queueSave();
@@ -85,7 +86,7 @@ function paint(): void {
   const color = panels.color;
   const o = store.editing;
   if (o) {
-    const faces = convertElems(o.mesh, s.mode, 'face', s.elems);
+    const faces = store.withTwins(o.mesh, 'face', convertElems(o.mesh, s.mode, 'face', s.elems));
     if (faces.size) store.commit({ objects: replaceObj(s.objects, o.id, { mesh: paintFaces(o.mesh, faces, color) }) });
     else if (s.elems.size) toast('색은 면에 칠합니다. 면을 이루는 점이나 선을 모두 고르거나 면 선택으로 바꾸세요.');
   } else if (s.sel.size) store.commit({ objects: s.objects.map((x) => (s.sel.has(x.id) ? { ...x, mesh: paintFaces(x.mesh, allElems(x.mesh, 'face'), color) } : x)) });
@@ -102,19 +103,33 @@ function setMode(mode: ElemMode): void {
   if (o) store.select({ mode, elems: convertElems(o.mesh, store.state.mode, mode, store.state.elems) });
 }
 
+function leads(m: Mesh, face: string, picked: ReadonlySet<string>, axis: Axis): boolean {
+  const [twin] = twins(m, 'face', new Set([face]), axis);
+  const at = (i: string): number => m.faces[+i].v.reduce((n, v) => n + m.verts[v][axis], 0);
+  return twin === undefined || twin === face || !picked.has(twin) || at(face) > 0;
+}
+
 function extrude(): void {
   const s = store.state;
   const o = store.editing;
   if (!o || !s.elems.size) return;
   const faces = convertElems(o.mesh, s.mode, 'face', s.elems);
   if (faces.size) {
-    const dir = [...faces].reduce((n, i) => n.add(faceNormal(o.mesh, o.mesh.faces[+i])), new Vector3()).applyMatrix3(new Matrix3().getNormalMatrix(objMatrix(o))).normalize();
-    modal.start('move', { ...s, objects: replaceObj(s.objects, o.id, { mesh: extrudeFaces(o.mesh, faces) }), mode: 'face', elems: faces }, dir);
+    // 양쪽 짝을 다 골랐으면 + 쪽 면의 방향으로 뽑는다 (둘을 더하면 서로 지워진다)
+    const lead = store.sym === null ? [...faces] : [...faces].filter((i) => leads(o.mesh, i, faces, store.sym!));
+    const dir = lead.reduce((n, i) => n.add(faceNormal(o.mesh, o.mesh.faces[+i])), new Vector3()).applyMatrix3(new Matrix3().getNormalMatrix(objMatrix(o))).normalize();
+    const all = store.withTwins(o.mesh, 'face', faces);
+    const mesh = extrudeFaces(o.mesh, all);
+    if (store.sym !== null) pairExtruded(o.mesh, mesh, store.sym, new Map([...all].flatMap((i) => o.mesh.faces[+i].v.map((v, k) => [v, mesh.faces[+i].v[k]] as const))));
+    modal.start('move', { ...s, objects: replaceObj(s.objects, o.id, { mesh }), mode: 'face', elems: faces }, dir);
     return;
   }
   const edges = convertElems(o.mesh, s.mode, 'edge', s.elems);
   if (!edges.size) return toast('점 하나는 돌출할 수 없습니다. 선이나 면을 고르세요.');
-  const { mesh, elems } = extrudeEdges(o.mesh, edges);
+  const mesh = extrudeEdges(o.mesh, store.withTwins(o.mesh, 'edge', edges));
+  const made = new Map(mesh.faces.slice(o.mesh.faces.length).flatMap(({ v: [a, b, b2, a2] }) => [[a, a2], [b, b2]] as const));
+  if (store.sym !== null) pairExtruded(o.mesh, mesh, store.sym, made);
+  const elems = new Set([...edges].map((e) => edgeKey(...(edgeVerts(e).map((v) => made.get(v)!) as [number, number]))));
   modal.start('move', { ...s, objects: replaceObj(s.objects, o.id, { mesh }), mode: 'edge', elems });
 }
 
@@ -126,6 +141,36 @@ function duplicate(): void {
   modal.start('move', { ...s, objects: [...s.objects, ...copies], sel: new Set(copies.map((o) => o.id)) });
 }
 
+const SIDES = ['오른쪽', '위쪽', '앞쪽'];
+
+function setSym(axis: Axis): void {
+  store.setSym(axis);
+  const o = store.editing ?? store.active;
+  if (o && !isSymmetric(o.mesh, axis)) toast('모양이 대칭이 아니라서 짝이 있는 부분만 함께 바뀝니다. 대칭 메뉴에서 모양을 맞출 수 있습니다.');
+  else if (store.state.edit === null) toast('대칭을 켰습니다. 편집에서 한쪽을 만지면 반대쪽도 바뀝니다.');
+}
+
+function makeSymmetric(): void {
+  const o = store.editing ?? store.active;
+  if (!o) return;
+  const axis = store.sym ?? 0;
+  const mesh = symmetrize(o.mesh, axis);
+  if (!mesh.faces.length) return toast(`${SIDES[axis]} 절반에 면이 없어서 맞출 수 없습니다.`);
+  store.commit({ objects: replaceObj(store.state.objects, o.id, { mesh }), elems: new Set() });
+  store.setSym(axis);
+  toast(`${SIDES[axis]} 모양을 반대쪽에 그대로 옮겼습니다.`);
+}
+
+function mirrorCopy(): void {
+  const s = store.state;
+  const axis = store.sym ?? 0;
+  const from = s.objects.filter((o) => s.sel.has(o.id) && Math.abs(o.pos[axis]) > 1e-4);
+  if (!from.length) return toast('가운데에 있으면 복제해도 겹칩니다. 먼저 옆으로 옮기세요.');
+  const first = store.nextId();
+  const copies = from.map((o, i) => ({ ...mirrorObj(o, axis), id: first + i, name: `${o.name} 대칭` }));
+  store.commit({ objects: [...s.objects, ...copies], sel: new Set(copies.map((o) => o.id)) });
+}
+
 function remove(): void {
   const s = store.state;
   const o = store.editing;
@@ -134,7 +179,7 @@ function remove(): void {
     return;
   }
   if (!s.elems.size) return;
-  const mesh = deleteElems(o.mesh, s.mode, s.elems);
+  const mesh = deleteElems(o.mesh, s.mode, store.withTwins(o.mesh, s.mode, s.elems));
   if (mesh.faces.length) store.commit({ objects: replaceObj(s.objects, o.id, { mesh }), elems: new Set() });
   else store.commit({ objects: s.objects.filter((x) => x.id !== o.id), sel: new Set(), edit: null, elems: new Set() });
 }
@@ -199,7 +244,7 @@ addEventListener('drop', (e) => {
 
 function setTool(mode: 'translate' | 'rotate' | 'scale'): void {
   view.gizmo.setMode(mode);
-  view.sync(store.state);
+  view.sync(store.state, store.sym);
   panels.sync();
 }
 
@@ -240,13 +285,19 @@ const COMMANDS: Record<string, () => void> = {
     panels.sync();
   },
   all: () => selectAll(true),
+  'sym-off': () => store.setSym(null),
+  'sym-x': () => setSym(0),
+  'sym-y': () => setSym(1),
+  'sym-z': () => setSym(2),
+  symmetrize: makeSymmetric,
+  'mirror-copy': mirrorCopy,
   extrude,
   duplicate,
   delete: remove,
   frame: () => view.frame(),
   xray: () => {
     view.xray = !view.xray;
-    view.sync(store.state);
+    view.sync(store.state, store.sym);
     panels.sync();
   },
   front: () => view.look(0, 0, 1),
@@ -267,13 +318,19 @@ for (const [id, p] of Object.entries(PRIMITIVES)) {
   };
   $('shapes').append(b);
 }
-for (const pop of document.querySelectorAll<HTMLElement>('[popover]'))
+for (const pop of document.querySelectorAll<HTMLElement>('[popover]')) {
   pop.addEventListener('beforetoggle', () => {
     // 여는 버튼은 화면 너비에 따라 다르다. 보이는 것에 붙인다
     const r = [...document.querySelectorAll(`[popovertarget=${pop.id}]`)].map((b) => b.getBoundingClientRect()).find((q) => q.width)!;
     const above = r.top > innerHeight / 2;
     Object.assign(pop.style, { top: above ? 'auto' : `${r.bottom + 6}px`, bottom: above ? `${innerHeight - r.top + 6}px` : 'auto', left: `${Math.max(8, r.left)}px` });
   });
+  // 너비는 열린 뒤에야 안다. 오른쪽으로 넘치면 당긴다
+  pop.addEventListener('toggle', () => {
+    const over = pop.getBoundingClientRect().right - (innerWidth - 8);
+    if (over > 0) pop.style.left = `${Math.max(8, parseFloat(pop.style.left) - over)}px`;
+  });
+}
 
 for (const b of document.querySelectorAll<HTMLElement>('[data-modal]')) b.onclick = () => modal.key({ code: b.dataset.modal!, key: '', ctrlKey: false, metaKey: false });
 
@@ -336,7 +393,7 @@ view.gizmo.addEventListener('objectChange', () => {
       move: view.pivot.position.clone().sub(startPos),
       turn: view.pivot.quaternion.clone().multiply(startQuat.clone().invert()),
       scale: view.pivot.scale.clone(),
-    }),
+    }, store.sym),
   );
 });
 view.gizmo.addEventListener('mouseUp', () => {

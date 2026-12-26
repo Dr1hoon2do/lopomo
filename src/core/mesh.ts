@@ -148,19 +148,17 @@ export function extrudeFaces(m: Mesh, sel: Elems): Mesh {
   return compact({ verts, faces });
 }
 
-/** 선택한 선마다 면을 하나씩 뽑는다. 새로 생긴 선을 함께 돌려준다 */
-export function extrudeEdges(m: Mesh, sel: Elems): { mesh: Mesh; elems: Set<string> } {
+/** 선택한 선마다 면을 하나씩 뽑아 뒤에 붙인다. 새 면은 [시작, 끝, 새 끝, 새 시작] 순서다 */
+export function extrudeEdges(m: Mesh, sel: Elems): Mesh {
   const verts = [...m.verts];
   const copy = new Map<number, number>();
   for (const v of elemVerts(m, 'edge', sel)) copy.set(v, verts.push([...m.verts[v]]) - 1);
   const faces = [...m.faces];
-  const elems = new Set<string>();
   for (const key of sel) {
     let [a, b] = edgeVerts(key);
     const owner = m.faces.find((f) => faceEdges(f).includes(key))!;
     if (loop(owner).some(([x, y]) => x === a && y === b)) [a, b] = [b, a]; // 이웃 면과 앞뒤를 맞춘다
     faces.push({ v: [a, b, copy.get(b)!, copy.get(a)!], color: owner.color });
-    elems.add(edgeKey(copy.get(a)!, copy.get(b)!));
   }
-  return { mesh: { verts, faces }, elems };
+  return { verts, faces };
 }

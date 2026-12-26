@@ -60,8 +60,8 @@ describe('편집 연산', () => {
   });
 
   it('선 돌출은 이웃 면과 앞뒤가 맞는다', () => {
-    const { mesh, elems } = extrudeEdges(PRIMITIVES.plane.make(0, 0), new Set(['0_1']));
-    for (const i of elemVerts(mesh, 'edge', elems)) mesh.verts[i][2] += 1;
+    const mesh = extrudeEdges(PRIMITIVES.plane.make(0, 0), new Set(['0_1']));
+    for (const i of mesh.faces[1].v.slice(2)) mesh.verts[i][2] += 1;
     expect(mesh.faces.map((f) => faceNormal(mesh, f).y)).toEqual([1, 1]);
   });
 

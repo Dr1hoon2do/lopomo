@@ -161,7 +161,7 @@ export class Modal {
       }
     }
     this.onStatus(text);
-    this.store.preview(applyDelta(this.base, this.origin, d));
+    this.store.preview(applyDelta(this.base, this.origin, d, this.store.sym));
   }
 
   /** 마우스 자리를 기준점을 지나고 화면과 나란한 평면에 옮긴다 */

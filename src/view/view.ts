@@ -6,6 +6,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { edgeVerts, elemVerts, meshEdges, type Mesh } from '../core/mesh';
+import { twins, type Axis } from '../core/mirror';
 import type { Obj, State } from '../core/store';
 import { objMatrix, pivotOf, selectedPoints } from '../core/transform';
 import { flatGeometry } from '../io/geometry';
@@ -13,6 +14,7 @@ import { flatGeometry } from '../io/geometry';
 const MAT = 0x4a746c;
 const INK = 0x16302c;
 const PICK = 0xffc93c;
+const TWIN = 0xffeebb;
 
 interface Part {
   src: Mesh;
@@ -90,7 +92,7 @@ export class View {
     });
   }
 
-  sync(s: State): void {
+  sync(s: State, sym: Axis | null): void {
     this.state = s;
     for (const [id, p] of this.parts)
       if (!s.objects.some((o) => o.id === id)) {
@@ -100,7 +102,7 @@ export class View {
         this.parts.delete(id);
       }
     for (const o of s.objects) this.syncPart(o);
-    this.drawOverlay(s);
+    this.drawOverlay(s, sym);
     if (!this.gizmo.dragging) this.placeGizmo(s);
     this.render();
   }
@@ -148,7 +150,7 @@ export class View {
     return p;
   }
 
-  private drawOverlay(s: State): void {
+  private drawOverlay(s: State, sym: Axis | null): void {
     this.overlay.traverse((o) => {
       (o as THREE.Mesh).geometry?.dispose();
       ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose();
@@ -166,17 +168,32 @@ export class View {
         g.add(this.lines(o.mesh, edges, PICK, 2));
         continue;
       }
+      const twin = new Set(sym === null ? [] : [...twins(o.mesh, s.mode, s.elems, sym)].filter((e) => !s.elems.has(e)));
+      if (sym !== null) g.add(this.mirrorPlane(o.mesh, sym));
       // 고른 것은 빼고 그린다. 같은 자리에 겹치면 얼룩진다
-      g.add(this.lines(o.mesh, s.mode === 'edge' ? [...edges].filter((k) => !s.elems.has(k)) : edges, INK, 1.25));
-      if (s.mode === 'vert') g.add(this.points(o.mesh, [...o.mesh.verts.keys()].filter((i) => !s.elems.has(String(i))), INK, 7));
+      g.add(this.lines(o.mesh, s.mode === 'edge' ? [...edges].filter((k) => !s.elems.has(k) && !twin.has(k)) : edges, INK, 1.25));
+      if (s.mode === 'vert') g.add(this.points(o.mesh, [...o.mesh.verts.keys()].filter((i) => !s.elems.has(String(i)) && !twin.has(String(i))), INK, 7));
       if (!s.elems.size) continue;
-      if (s.mode === 'vert') g.add(this.points(o.mesh, elemVerts(o.mesh, 'vert', s.elems), PICK, 10));
-      else if (s.mode === 'edge') g.add(this.lines(o.mesh, s.elems, PICK, 4));
-      else {
-        const { geo } = flatGeometry(o.mesh, [...s.elems].map(Number));
-        g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: PICK, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, depthTest: !this.xray })));
+      for (const [set, color, opacity] of [[s.elems, PICK, 0.6], [twin, TWIN, 0.4]] as const) {
+        if (!set.size) continue;
+        if (s.mode === 'vert') g.add(this.points(o.mesh, elemVerts(o.mesh, 'vert', set), color, 10));
+        else if (s.mode === 'edge') g.add(this.lines(o.mesh, set, color, 4));
+        else {
+          const { geo } = flatGeometry(o.mesh, [...set].map(Number));
+          g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, depthTest: !this.xray })));
+        }
       }
     }
+  }
+
+  /** 거울 자리를 보여 주는 옅은 판. 모델보다 조금 크다 */
+  private mirrorPlane(m: Mesh, axis: Axis): THREE.Object3D {
+    const box = new THREE.Box3().setFromPoints(m.verts.map((v) => new THREE.Vector3(...v)));
+    const c = box.getCenter(new THREE.Vector3()).setComponent(axis, 0);
+    const size = box.getSize(new THREE.Vector3()).multiplyScalar(1.3).addScalar(0.15).setComponent(axis, 1e-4);
+    const plane = new THREE.Mesh(new THREE.BoxGeometry(...size.toArray()), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, depthWrite: false }));
+    plane.position.copy(c);
+    return plane;
   }
 
   placeGizmo(s: State): void {

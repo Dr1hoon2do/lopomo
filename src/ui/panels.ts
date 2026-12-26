@@ -87,6 +87,13 @@ export class Panels {
     press('edit', editing);
     disable('edit', !o);
     $('elem-modes').hidden = !editing;
+    const { sym } = this.store;
+    $('sym').textContent = sym === null ? '대칭' : `대칭 ${'XYZ'[sym]}`;
+    $('sym').ariaPressed = String(sym !== null);
+    press('sym-off', sym === null);
+    for (const i of [0, 1, 2]) press(`sym-${'xyz'[i]}`, sym === i);
+    disable('symmetrize', !o);
+    disable('mirror-copy', editing || !s.sel.size);
     for (const m of ['vert', 'edge', 'face']) press(m, s.mode === m);
     for (const m of ['translate', 'rotate', 'scale']) press(`tool-${m}`, this.view.gizmo.mode === m);
     press('xray', this.view.xray);

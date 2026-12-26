@@ -56,6 +56,18 @@
       <button data-cmd="all">전체 선택 <kbd>A</kbd></button>
       <button popovertarget="help">조작법</button>
     </div>
+    <div popover id="sym-menu" class="menu">
+      <p>켜 두면 편집할 때 거울 건너편도 똑같이 바뀝니다.</p>
+      <div class="group" role="group" aria-label="대칭 축">
+        <button data-cmd="sym-off">끔</button>
+        <button data-cmd="sym-x">X 좌우</button>
+        <button data-cmd="sym-y">Y 상하</button>
+        <button data-cmd="sym-z">Z 앞뒤</button>
+      </div>
+      <hr />
+      <button data-cmd="symmetrize">모양을 대칭으로 맞추기</button>
+      <button data-cmd="mirror-copy">건너편에 뒤집어 복제</button>
+    </div>
     <div popover id="help">
       <h2>조작법</h2>
       <dl class="touch">
@@ -64,6 +76,7 @@
         <dt>화살표</dt><dd>모델 위의 색 화살표를 끌면 그 방향으로 이동, 회전, 크기 조절</dd>
         <dt>여러 개</dt><dd>켜면 누른 것이 선택에 더해지고, 다시 누르면 빠집니다</dd>
         <dt>상자</dt><dd>켜면 한 손가락으로 끌어 상자 안을 한 번에 선택</dd>
+        <dt>대칭</dt><dd>켜고 한쪽을 만지면 반대쪽도 똑같이 바뀝니다</dd>
         <dt>눈금</dt><dd>켜면 0.25 m, 15°, 0.1배 단위로 딱딱 맞춰 움직임</dd>
       </dl>
       <dl class="keys">
@@ -95,10 +108,13 @@
     <main>
       <canvas id="canvas" tabindex="0" aria-label="3D 작업 화면"></canvas>
       <div id="marquee" hidden></div>
-      <div class="group" role="group" aria-label="선택 단위" id="elem-modes" hidden>
-        <button data-cmd="vert" title="1">점</button>
-        <button data-cmd="edge" title="2">선</button>
-        <button data-cmd="face" title="3">면</button>
+      <div id="float">
+        <div class="group" role="group" aria-label="선택 단위" id="elem-modes" hidden>
+          <button data-cmd="vert" title="1">점</button>
+          <button data-cmd="edge" title="2">선</button>
+          <button data-cmd="face" title="3">면</button>
+        </div>
+        <div class="group"><button id="sym" popovertarget="sym-menu">대칭</button></div>
       </div>
       <p id="empty" hidden>비어 있습니다. 추가에서 도형을 놓거나, 파일에서 모델을 불러오세요.</p>
       <p id="toast" role="status"></p>
