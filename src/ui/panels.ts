@@ -13,14 +13,18 @@ const PALETTE = [
   0xc58b5b, 0xe8bf92, 0xf6dfc4, 0x7d1f2a, 0xc23b3b, 0xe8743b, 0xf2a93b, 0xf6d55c,
   0xa9c94c, 0x5e9c45, 0x2f6b3f, 0x2b8a83, 0x6cc5c1, 0x4a90d9, 0x2f4f9e, 0x7a4fa3,
 ];
-const ROWS: { key: 'pos' | 'rot' | 'scale'; name: string; step: number }[] = [
-  { key: 'pos', name: '위치', step: 0.1 },
-  { key: 'rot', name: '회전', step: 5 },
-  { key: 'scale', name: '크기', step: 0.1 },
+const ROWS: { key: 'pos' | 'rot' | 'scale'; name: string }[] = [
+  { key: 'pos', name: '위치' },
+  { key: 'rot', name: '회전' },
+  { key: 'scale', name: '크기' },
 ];
 
 export class Panels {
   color = 0x4a90d9;
+  /** 켜면 Shift 를 누른 것처럼 선택에 더한다 */
+  multi = false;
+  box = false;
+  snap = false;
   private readonly inputs: { el: HTMLInputElement; key: 'pos' | 'rot' | 'scale'; i: number }[] = [];
   private shown: Obj[] | null = null;
   private shownSel: ReadonlySet<number> | null = null;
@@ -50,8 +54,9 @@ export class Panels {
     for (const r of ROWS) {
       $('numbers').append(cell(r.name));
       for (let i = 0; i < 3; i++) {
-        const el = Object.assign(document.createElement('input'), { type: 'number', step: String(r.step), ariaLabel: `${r.name} ${'XYZ'[i]}` });
+        const el = Object.assign(document.createElement('input'), { type: 'number', step: 'any', autocomplete: 'off', enterKeyHint: 'done', ariaLabel: `${r.name} ${'XYZ'[i]}` });
         el.onchange = () => this.setNumber(r.key, i, el.valueAsNumber);
+        el.onfocus = () => el.select();
         this.inputs.push({ el, key: r.key, i });
         $('numbers').append(el);
       }
@@ -85,6 +90,11 @@ export class Panels {
     for (const m of ['vert', 'edge', 'face']) press(m, s.mode === m);
     for (const m of ['translate', 'rotate', 'scale']) press(`tool-${m}`, this.view.gizmo.mode === m);
     press('xray', this.view.xray);
+    press('multi', this.multi);
+    press('box', this.box);
+    press('snap', this.snap);
+    document.querySelector<HTMLElement>('[data-cmd=extrude]')!.hidden = !editing;
+    document.querySelector<HTMLElement>('[data-cmd=duplicate]')!.hidden = editing;
     disable('undo', !this.store.canUndo);
     disable('redo', !this.store.canRedo);
     const chosen = editing ? s.elems.size : s.sel.size;
@@ -121,8 +131,9 @@ export class Panels {
         const b = Object.assign(document.createElement('button'), { textContent: o.name });
         b.ariaPressed = String(s.sel.has(o.id));
         b.onclick = (e) => {
-          const sel = new Set(e.shiftKey ? s.sel : []);
-          if (e.shiftKey && s.sel.has(o.id)) sel.delete(o.id);
+          const add = e.shiftKey || this.multi;
+          const sel = new Set(add ? s.sel : []);
+          if (add && s.sel.has(o.id)) sel.delete(o.id);
           else sel.add(o.id);
           this.store.select({ sel, edit: null, elems: new Set() });
           ($('outliner').children[s.objects.indexOf(o)].firstChild as HTMLElement).focus();

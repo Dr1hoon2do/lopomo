@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>lopomo 로우폴리 모델러</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%23ffc93c' d='M8 1 15 5 8 9 1 5z'/><path fill='%234a746c' d='M1 5l7 4v6l-7-4z'/><path fill='%2316302c' d='M15 5 8 9v6l7-4z'/></svg>" />
     <link rel="stylesheet" href="/src/ui/style.css" />
@@ -11,21 +11,15 @@
     <header>
       <h1>lopomo</h1>
       <button popovertarget="file-menu">파일</button>
-      <button popovertarget="add-menu">추가</button>
+      <button popovertarget="add-menu" class="wide">추가</button>
       <button popovertarget="view-menu">보기</button>
       <div class="group" role="group" aria-label="작업 모드">
         <button data-cmd="object" title="Tab">오브젝트</button>
         <button data-cmd="edit" title="Tab">편집</button>
       </div>
-      <div class="group" role="group" aria-label="선택 단위" id="elem-modes">
-        <button data-cmd="vert" title="1">점</button>
-        <button data-cmd="edge" title="2">선</button>
-        <button data-cmd="face" title="3">면</button>
-      </div>
       <span class="space"></span>
-      <button data-cmd="undo" title="Ctrl+Z">실행 취소</button>
-      <button data-cmd="redo" title="Ctrl+Shift+Z">다시 실행</button>
-      <button popovertarget="help">단축키</button>
+      <button data-cmd="undo" class="icon" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소"><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" /></svg></button>
+      <button data-cmd="redo" class="icon" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행"><svg viewBox="0 0 24 24"><path d="m15 5 5 5-5 5M20 10H10a5 5 0 0 0 0 10h3" /></svg></button>
     </header>
 
     <div popover id="file-menu" class="menu">
@@ -52,10 +46,21 @@
       <button data-cmd="front">앞 <kbd>Num 1</kbd></button>
       <button data-cmd="right">오른쪽 <kbd>Num 3</kbd></button>
       <button data-cmd="top">위 <kbd>Num 7</kbd></button>
+      <hr />
+      <button data-cmd="all">전체 선택 <kbd>A</kbd></button>
+      <button popovertarget="help">조작법</button>
     </div>
     <div popover id="help">
-      <h2>단축키</h2>
-      <dl>
+      <h2>조작법</h2>
+      <dl class="touch">
+        <dt>한 손가락</dt><dd>톡 누르면 선택, 끌면 시점 회전</dd>
+        <dt>두 손가락</dt><dd>벌리면 확대, 함께 끌면 시점 이동</dd>
+        <dt>화살표</dt><dd>모델 위의 색 화살표를 끌면 그 방향으로 이동, 회전, 크기 조절</dd>
+        <dt>여러 개</dt><dd>켜면 누른 것이 선택에 더해지고, 다시 누르면 빠집니다</dd>
+        <dt>상자</dt><dd>켜면 한 손가락으로 끌어 상자 안을 한 번에 선택</dd>
+        <dt>눈금</dt><dd>켜면 0.25 m, 15°, 0.1배 단위로 딱딱 맞춰 움직임</dd>
+      </dl>
+      <dl class="keys">
         <dt>시점</dt><dd>휠 버튼 또는 오른쪽 버튼 드래그로 회전, Shift를 함께 누르면 이동, 휠로 확대</dd>
         <dt>선택</dt><dd>클릭, Shift+클릭으로 추가, 드래그로 상자 선택, <kbd>A</kbd> 전체, <kbd>Alt A</kbd> 해제</dd>
         <dt><kbd>Tab</kbd></dt><dd>오브젝트와 편집 전환</dd>
@@ -68,9 +73,13 @@
     </div>
 
     <nav aria-label="도구">
-      <button data-cmd="tool-translate" title="G를 누르면 바로 이동">이동<kbd>G</kbd></button>
-      <button data-cmd="tool-rotate" title="R을 누르면 바로 회전">회전<kbd>R</kbd></button>
-      <button data-cmd="tool-scale" title="S를 누르면 바로 크기 조절">크기<kbd>S</kbd></button>
+      <button data-cmd="tool-translate">이동<kbd>G</kbd></button>
+      <button data-cmd="tool-rotate">회전<kbd>R</kbd></button>
+      <button data-cmd="tool-scale">크기<kbd>S</kbd></button>
+      <hr />
+      <button data-cmd="multi">여러 개<kbd>⇧</kbd></button>
+      <button data-cmd="box">상자</button>
+      <button data-cmd="snap">눈금<kbd>Ctrl</kbd></button>
       <hr />
       <button data-cmd="extrude">돌출<kbd>E</kbd></button>
       <button data-cmd="duplicate">복제<kbd>⇧D</kbd></button>
@@ -80,22 +89,27 @@
     <main>
       <canvas id="canvas" tabindex="0" aria-label="3D 작업 화면"></canvas>
       <div id="marquee" hidden></div>
-      <p id="empty" hidden>비어 있습니다. 위쪽 추가 메뉴에서 도형을 놓거나 모델 파일을 여기로 끌어오세요.</p>
+      <div class="group" role="group" aria-label="선택 단위" id="elem-modes" hidden>
+        <button data-cmd="vert" title="1">점</button>
+        <button data-cmd="edge" title="2">선</button>
+        <button data-cmd="face" title="3">면</button>
+      </div>
+      <p id="empty" hidden>비어 있습니다. 추가에서 도형을 놓거나, 파일에서 모델을 불러오세요.</p>
       <p id="toast" role="status"></p>
     </main>
 
-    <aside>
-      <section>
+    <aside id="sheet">
+      <section data-sheet="list">
         <h2>오브젝트</h2>
         <ul id="outliner"></ul>
       </section>
-      <section id="props">
+      <section data-sheet="props">
         <h2>속성</h2>
         <label class="name">이름 <input id="name" type="text" maxlength="80" /></label>
         <div id="numbers"></div>
         <p id="stats"></p>
       </section>
-      <section>
+      <section data-sheet="color">
         <h2>색</h2>
         <div id="palette"></div>
         <label class="custom">직접 고르기 <input id="custom" type="color" /></label>
@@ -103,8 +117,24 @@
       </section>
     </aside>
 
+    <div id="tabs" role="group" aria-label="패널">
+      <button popovertarget="add-menu">추가</button>
+      <button data-tab="color" aria-controls="sheet">색</button>
+      <button data-tab="props" aria-controls="sheet">속성</button>
+      <button data-tab="list" aria-controls="sheet">목록</button>
+    </div>
+
     <footer id="status"></footer>
     <div id="shield" hidden></div>
+    <div id="modal-bar" role="group" aria-label="움직이기" hidden>
+      <button data-modal="Escape">취소</button>
+      <div class="group">
+        <button data-modal="KeyX">X</button>
+        <button data-modal="KeyY">Y</button>
+        <button data-modal="KeyZ">Z</button>
+      </div>
+      <button data-modal="Enter" class="go">확정</button>
+    </div>
     <input type="file" id="picker" hidden />
     <script type="module" src="/src/main.ts"></script>
   </body>

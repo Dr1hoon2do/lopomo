@@ -1,4 +1,7 @@
-/** 블렌더식 G/R/S: 누르면 바로 마우스를 따라오고, 축과 숫자를 받고, 클릭하면 끝난다 */
+/**
+ * 블렌더식 G/R/S: 누르면 바로 마우스를 따라오고, 축과 숫자를 받고, 클릭하면 끝난다.
+ * 터치에서는 화면 어디든 끌면 끈 만큼 움직이고, 아래 막대의 확정·취소로 끝낸다
+ */
 import * as THREE from 'three';
 import type { State, Store } from '../core/store';
 import { applyDelta, pivotOf } from '../core/transform';
@@ -22,16 +25,22 @@ export class Modal {
   private base!: State;
   private origin!: THREE.Vector3;
   private axis: Axis | null = null;
+  /** 축 고정을 풀면 돌아갈 방향 (돌출이면 면 방향) */
+  private along: Axis | null = null;
   private typed = '';
   private from = new THREE.Vector2();
   private now = new THREE.Vector2();
   private ctrl = false;
+  /** 눈금 버튼이 켜져 있다 */
+  snapOn = false;
+  private touch = false;
   private keep = false;
 
   constructor(
     private readonly store: Store,
     private readonly view: View,
     private readonly shield: HTMLElement,
+    private readonly bar: HTMLElement,
     private readonly onStatus: (text: string | null) => void,
   ) {
     const track = (e: PointerEvent): void => {
@@ -40,10 +49,25 @@ export class Modal {
       this.ctrl = e.ctrlKey || e.metaKey;
       if (this.kind) this.apply();
     };
-    addEventListener('pointermove', track);
+    // 어떤 버튼으로 시작하든 그보다 먼저 손가락인지 마우스인지 안다
+    addEventListener('pointerdown', (e) => (this.touch = e.pointerType !== 'mouse'), true);
+    addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse') track(e);
+    });
+    let last: { x: number; y: number } | null = null;
     shield.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') {
+        if (e.isPrimary) last = { x: e.clientX, y: e.clientY };
+        return;
+      }
       track(e);
       this.end(e.button === 0);
+    });
+    shield.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse' || !e.isPrimary || !last) return;
+      this.now.add(new THREE.Vector2(e.clientX - last.x, e.clientY - last.y)); // 손을 떼었다 다시 대도 이어진다
+      last = { x: e.clientX, y: e.clientY };
+      if (this.kind) this.apply();
     });
     shield.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -64,21 +88,22 @@ export class Modal {
     this.base = s;
     this.origin = at;
     this.keep = !!base;
-    this.axis = along?.lengthSq() ? { name: '면 방향', dir: along } : null;
+    this.axis = this.along = along?.lengthSq() ? { name: '면 방향', dir: along } : null;
     this.typed = '';
+    if (this.touch) this.now.copy(this.view.toScreen(at) ?? this.now);
     this.from.copy(this.now);
     this.shield.hidden = false;
-    this.view.gizmo.getHelper().visible = false;
+    this.bar.hidden = !this.touch;
+    this.view.hideGizmo = true;
     this.apply();
     return true;
   }
 
   /** 진행 중일 때 모든 키를 받는다 */
-  key(e: KeyboardEvent): void {
-    e.preventDefault();
+  key(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey'>): void {
     if (e.code === 'Escape') return this.end(false);
     if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') return this.end(true);
-    if (AXES[e.code]) this.axis = this.axis === AXES[e.code] ? null : AXES[e.code];
+    if (AXES[e.code]) this.axis = this.axis === AXES[e.code] ? this.along : AXES[e.code];
     else if (e.key === 'Backspace') this.typed = this.typed.slice(0, -1);
     else if (/^\d$/.test(e.key) || (e.key === '.' && !this.typed.includes('.'))) this.typed += e.key;
     else if (e.key === '-') this.typed = this.typed.startsWith('-') ? this.typed.slice(1) : `-${this.typed}`;
@@ -89,14 +114,16 @@ export class Modal {
   private end(ok: boolean): void {
     const next = this.store.state;
     this.kind = null;
-    this.shield.hidden = true;
-    this.view.gizmo.getHelper().visible = true;
+    this.shield.hidden = this.bar.hidden = true;
+    this.view.hideGizmo = false;
     this.onStatus(null);
     if (ok && (this.keep || next !== this.base)) this.store.commit(next);
     else this.store.revert();
   }
 
   private apply(): void {
+    const snapping = this.ctrl || this.snapOn;
+    for (const b of this.bar.querySelectorAll<HTMLElement>('[data-modal^=Key]')) b.ariaPressed = String(this.axis === AXES[b.dataset.modal!]);
     const typed = this.typed && this.typed !== '-' && this.typed !== '.' && this.typed !== '-.' ? Number(this.typed) : null;
     const d = { move: new THREE.Vector3(), turn: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) };
     let text: string;
@@ -104,14 +131,14 @@ export class Modal {
       // 숫자만 치면 축을 고르지 않았어도 X 로 본다
       const axis = this.axis ?? (typed !== null ? AXES.KeyX : null);
       if (axis) {
-        const n = typed ?? snap(this.alongAxis(axis.dir), SNAP.move, this.ctrl);
+        const n = typed ?? snap(this.alongAxis(axis.dir), SNAP.move, snapping);
         d.move.copy(axis.dir).multiplyScalar(n);
         text = `이동 ${axis.name} ${n.toFixed(2)}`;
       } else {
         const a = this.onPlane(this.from);
         const b = this.onPlane(this.now);
         if (a && b) d.move.subVectors(b, a);
-        d.move.set(snap(d.move.x, SNAP.move, this.ctrl), snap(d.move.y, SNAP.move, this.ctrl), snap(d.move.z, SNAP.move, this.ctrl));
+        d.move.set(snap(d.move.x, SNAP.move, snapping), snap(d.move.y, SNAP.move, snapping), snap(d.move.z, SNAP.move, snapping));
         text = `이동 ${d.move.toArray().map((n) => n.toFixed(2)).join(', ')}`;
       }
     } else {
@@ -123,11 +150,11 @@ export class Modal {
         const dir = this.axis?.dir ?? toEye;
         const mouse = Math.atan2(-b.y, b.x) - Math.atan2(-a.y, a.x);
         const wrapped = Math.atan2(Math.sin(mouse), Math.cos(mouse)) * (dir.dot(toEye) < 0 ? -1 : 1);
-        const n = typed !== null ? THREE.MathUtils.degToRad(typed) : snap(wrapped, SNAP.turn, this.ctrl);
+        const n = typed !== null ? THREE.MathUtils.degToRad(typed) : snap(wrapped, SNAP.turn, snapping);
         d.turn.setFromAxisAngle(dir, n);
         text = `회전 ${this.axis?.name ?? '화면'} ${THREE.MathUtils.radToDeg(n).toFixed(1)}°`;
       } else {
-        const n = typed ?? snap(b.length() / Math.max(1, a.length()), SNAP.scale, this.ctrl);
+        const n = typed ?? snap(b.length() / Math.max(1, a.length()), SNAP.scale, snapping);
         if (this.axis) d.scale.copy(this.axis.dir).multiplyScalar(n - 1).addScalar(1);
         else d.scale.setScalar(n);
         text = `크기 ${this.axis?.name ?? '전체'} ${n.toFixed(2)}배`;

@@ -1,5 +1,5 @@
 /** 시작점: 화면·패널·입력을 묶고 명령을 실행한다 */
-import { Matrix3, Vector3 } from 'three';
+import { Matrix3, TOUCH, Vector3 } from 'three';
 import { allElems, convertElems, deleteElems, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode } from './core/mesh';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
@@ -7,6 +7,7 @@ import { applyDelta, objMatrix } from './core/transform';
 import { loadAuto, saveAuto } from './io/autosave';
 import { exportAs, IMPORT_TYPES, importFiles, type ExportFormat } from './io/formats';
 import { fromProject, toProject } from './io/project';
+import { saveFiles } from './io/save';
 import { $, Panels } from './ui/panels';
 import { Modal, SNAP } from './view/modal';
 import { View } from './view/view';
@@ -16,7 +17,7 @@ const canvas = $<HTMLCanvasElement>('canvas');
 const view = new View(canvas);
 const panels = new Panels(store, view, paint);
 let modalText: string | null = null;
-const modal = new Modal(store, view, $('shield'), (t) => {
+const modal = new Modal(store, view, $('shield'), $('modal-bar'), (t) => {
   modalText = t;
   showStatus();
 });
@@ -35,12 +36,15 @@ const fail = (what: string, e: unknown): void => {
   toast(`${what}: ${e instanceof Error ? e.message : String(e)}`, true);
 };
 
+const touchFirst = matchMedia('(pointer: coarse)').matches;
 function showStatus(): void {
   const s = store.state;
   $('status').classList.toggle('live', modalText !== null);
+  const kind = { vert: '점', edge: '선', face: '면' }[s.mode];
   $('status').textContent =
-    modalText !== null ? `${modalText}    X Y Z 축 고정, 숫자 입력, Ctrl 눈금 맞춤, 클릭 확정, Esc 취소`
-    : s.edit !== null ? `${{ vert: '점', edge: '선', face: '면' }[s.mode]} ${s.elems.size}개 선택. G 이동, R 회전, S 크기, E 돌출, X 삭제, Tab 편집 끝내기`
+    touchFirst ? modalText ?? (s.edit !== null ? `${kind} ${s.elems.size}개` : s.sel.size ? `${s.sel.size}개 선택` : '')
+    : modalText !== null ? `${modalText}    X Y Z 축 고정, 숫자 입력, Ctrl 눈금 맞춤, 클릭 확정, Esc 취소`
+    : s.edit !== null ? `${kind} ${s.elems.size}개 선택. G 이동, R 회전, S 크기, E 돌출, X 삭제, Tab 편집 끝내기`
     : s.sel.size ? `오브젝트 ${s.sel.size}개 선택. G 이동, R 회전, S 크기, Shift+D 복제, X 삭제, Tab 편집`
     : '클릭해서 선택하고, 오른쪽 버튼을 끌어 시점을 돌립니다.';
 }
@@ -142,21 +146,22 @@ function selectAll(on: boolean): void {
   else store.select({ sel: new Set(on ? s.objects.map((x) => x.id) : []) });
 }
 
-function download(name: string, data: BlobPart): void {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([data]));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-}
-
 async function exportModel(format: ExportFormat): Promise<void> {
   if (!store.state.objects.length) return toast('내보낼 오브젝트가 없습니다.');
   try {
-    for (const f of await exportAs(format, store.state.objects, 'model')) download(f.name, f.data);
-    toast(`${format.toUpperCase()}로 내보냈습니다.`);
+    const name = await saveFiles(await exportAs(format, store.state.objects, 'model'), `model-${format}`);
+    if (name) toast(`${name} 파일로 내보냈습니다.`);
   } catch (e) {
     fail('내보내지 못했습니다', e);
+  }
+}
+
+async function saveProject(): Promise<void> {
+  try {
+    const name = await saveFiles([{ name: 'model.lopomo.json', data: toProject(store.state.objects) }], 'model');
+    if (name) toast(`${name} 파일로 저장했습니다.`);
+  } catch (e) {
+    fail('저장하지 못했습니다', e);
   }
 }
 
@@ -181,7 +186,8 @@ async function openFiles(files: File[]): Promise<void> {
 
 function choose(accept: string, multiple: boolean): void {
   const picker = $<HTMLInputElement>('picker');
-  Object.assign(picker, { accept, multiple, value: '' });
+  // 휴대폰은 fbx, glb 같은 확장자를 몰라서 고를 수 없게 흐려 놓는다. 가리지 않고 받아 열 때 확인한다
+  Object.assign(picker, { accept: touchFirst ? '' : accept, multiple, value: '' });
   picker.click();
 }
 $<HTMLInputElement>('picker').onchange = (e) => void openFiles([...(e.target as HTMLInputElement).files!]);
@@ -210,7 +216,7 @@ const COMMANDS: Record<string, () => void> = {
     toast('새로 시작합니다. 이전 작업은 실행 취소로 돌아갑니다.');
   },
   open: () => choose('.json', false),
-  save: () => download('model.lopomo.json', toProject(store.state.objects)),
+  save: () => void saveProject(),
   import: () => choose(IMPORT_TYPES, true),
   'export-glb': () => void exportModel('glb'),
   'export-fbx': () => void exportModel('fbx'),
@@ -219,6 +225,21 @@ const COMMANDS: Record<string, () => void> = {
   'tool-translate': () => setTool('translate'),
   'tool-rotate': () => setTool('rotate'),
   'tool-scale': () => setTool('scale'),
+  multi: () => {
+    panels.multi = !panels.multi;
+    panels.sync();
+  },
+  box: () => {
+    panels.box = !panels.box;
+    view.orbit.touches.ONE = panels.box ? null : TOUCH.ROTATE; // 두 손가락 시점 조작은 그대로 된다
+    panels.sync();
+  },
+  snap: () => {
+    panels.snap = modal.snapOn = !panels.snap;
+    setSnap(panels.snap);
+    panels.sync();
+  },
+  all: () => selectAll(true),
   extrude,
   duplicate,
   delete: remove,
@@ -248,11 +269,23 @@ for (const [id, p] of Object.entries(PRIMITIVES)) {
 }
 for (const pop of document.querySelectorAll<HTMLElement>('[popover]'))
   pop.addEventListener('beforetoggle', () => {
-    const r = document.querySelector(`[popovertarget=${pop.id}]`)!.getBoundingClientRect();
-    pop.style.top = `${r.bottom + 6}px`;
-    if (r.left < innerWidth / 2) pop.style.left = `${r.left}px`;
-    else pop.style.right = `${innerWidth - r.right}px`;
+    // 여는 버튼은 화면 너비에 따라 다르다. 보이는 것에 붙인다
+    const r = [...document.querySelectorAll(`[popovertarget=${pop.id}]`)].map((b) => b.getBoundingClientRect()).find((q) => q.width)!;
+    const above = r.top > innerHeight / 2;
+    Object.assign(pop.style, { top: above ? 'auto' : `${r.bottom + 6}px`, bottom: above ? `${innerHeight - r.top + 6}px` : 'auto', left: `${Math.max(8, r.left)}px` });
   });
+
+for (const b of document.querySelectorAll<HTMLElement>('[data-modal]')) b.onclick = () => modal.key({ code: b.dataset.modal!, key: '', ctrlKey: false, metaKey: false });
+
+// 좁은 화면에서는 패널을 하나씩 아래 시트로 연다
+const tabs = [...document.querySelectorAll<HTMLElement>('[data-tab]')];
+for (const b of tabs)
+  b.onclick = () => {
+    const open = document.body.dataset.sheet !== b.dataset.tab;
+    if (open) document.body.dataset.sheet = b.dataset.tab;
+    else delete document.body.dataset.sheet;
+    for (const t of tabs) t.ariaExpanded = String(open && t === b);
+  };
 
 // ── 키보드 ─────────────────────────────────────────────────
 // 한글 입력 상태에서도 되도록 글자(key)가 아니라 자리(code)로 본다
@@ -267,7 +300,10 @@ const KEYS: Record<string, () => void> = {
   'Ctrl+KeyS': COMMANDS.save, 'Ctrl+KeyO': COMMANDS.open,
 };
 addEventListener('keydown', (e) => {
-  if (modal.active) return modal.key(e);
+  if (modal.active) {
+    e.preventDefault();
+    return modal.key(e);
+  }
   if (view.gizmo.dragging) return;
   const target = e.target as HTMLElement;
   if (target.matches('input') || document.querySelector(':popover-open')) return;
@@ -294,7 +330,7 @@ view.gizmo.addEventListener('mouseDown', () => {
 const startQuat = view.pivot.quaternion.clone();
 const startPos = new Vector3();
 view.gizmo.addEventListener('objectChange', () => {
-  if (!dragBase) return;
+  if (!dragBase || !press?.far) return;
   store.preview(
     applyDelta(dragBase, startPos, {
       move: view.pivot.position.clone().sub(startPos),
@@ -311,54 +347,74 @@ view.gizmo.addEventListener('mouseUp', () => {
 });
 for (const type of ['keydown', 'keyup', 'pointermove'] as const)
   addEventListener(type, (e) => {
-    const on = e.ctrlKey || e.metaKey;
-    view.gizmo.translationSnap = on ? SNAP.move : null;
-    view.gizmo.rotationSnap = on ? SNAP.turn : null;
-    view.gizmo.scaleSnap = on ? SNAP.scale : null;
+    setSnap(panels.snap || e.ctrlKey || e.metaKey);
   });
+function setSnap(on: boolean): void {
+  view.gizmo.translationSnap = on ? SNAP.move : null;
+  view.gizmo.rotationSnap = on ? SNAP.turn : null;
+  view.gizmo.scaleSnap = on ? SNAP.scale : null;
+}
 
-let press: { x: number; y: number } | null = null;
+/** 누르고 있는 자리. far: 손떨림보다 멀리 움직였다, handle: 기즈모를 잡았다 */
+let press: { x: number; y: number; far: boolean; handle: boolean } | null = null;
+const fingers = new Set<number>();
 const local = (e: PointerEvent): { x: number; y: number } => {
   const r = canvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 };
 const rectTo = (p: { x: number; y: number }) => ({ x0: Math.min(press!.x, p.x), y0: Math.min(press!.y, p.y), x1: Math.max(press!.x, p.x), y1: Math.max(press!.y, p.y) });
+const dropPress = (): void => {
+  press = null;
+  $('marquee').hidden = true;
+};
+
+// 끌고 난 직후의 탭을 브라우저가 스크롤 멈춤으로 삼키지 않게 하고, 두 번 탭 확대도 막는다
+canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+// 기즈모를 끄는 동안 다른 손가락이 닿아도 튀지 않게 한다
+for (const type of ['pointerdown', 'pointermove', 'pointerup'] as const)
+  canvas.addEventListener(type, (e) => view.gizmo.dragging && !e.isPrimary && e.stopImmediatePropagation(), true);
 
 canvas.addEventListener('pointerdown', (e) => {
   canvas.focus();
-  if (e.button !== 0 || view.gizmo.dragging) return;
-  press = local(e);
+  fingers.add(e.pointerId);
+  if (e.button !== 0 || fingers.size > 1) return dropPress(); // 두 번째 손가락이 닿으면 시점 조작이다
+  press = { ...local(e), far: false, handle: view.gizmo.dragging };
   canvas.setPointerCapture(e.pointerId);
 });
+// 기즈모보다 먼저 받아야 far 를 보고 움직일지 정할 수 있다
 canvas.addEventListener('pointermove', (e) => {
   if (!press) return;
   const r = rectTo(local(e));
+  if (Math.hypot(r.x1 - r.x0, r.y1 - r.y0) > (e.pointerType === 'mouse' ? 4 : 10)) press.far = true;
+  if (!press.far || press.handle || (e.pointerType !== 'mouse' && !panels.box)) return;
   const box = $('marquee');
-  if (box.hidden && Math.hypot(r.x1 - r.x0, r.y1 - r.y0) < 5) return;
   box.hidden = false;
   Object.assign(box.style, { left: `${r.x0}px`, top: `${r.y0}px`, width: `${r.x1 - r.x0}px`, height: `${r.y1 - r.y0}px` });
-});
-canvas.addEventListener('pointercancel', () => {
-  press = null;
-  $('marquee').hidden = true;
+}, true);
+canvas.addEventListener('pointercancel', (e) => {
+  fingers.delete(e.pointerId);
+  dropPress();
 });
 canvas.addEventListener('pointerup', (e) => {
+  fingers.delete(e.pointerId);
   if (!press || e.button !== 0) return;
   const p = local(e);
   const boxed = !$('marquee').hidden;
   const r = rectTo(p);
-  $('marquee').hidden = true;
-  press = null;
+  const moved = press.far;
+  dropPress();
+  if (moved && !boxed) return; // 시점을 돌렸거나 기즈모를 끌었다
+  const add = e.shiftKey || panels.multi;
   const o = store.editing;
-  /** Shift 는 더하고, 이미 고른 것을 Shift+클릭하면 뺀다 */
+  /** 더하는 중이면 이미 고른 것을 다시 누를 때 뺀다 */
   const merge = <T>(old: ReadonlySet<T>, hits: T[]): Set<T> => {
-    const out = new Set(e.shiftKey ? old : []);
-    if (!boxed && e.shiftKey && hits.length && old.has(hits[0])) out.delete(hits[0]);
+    const out = new Set(add ? old : []);
+    if (!boxed && add && hits.length && old.has(hits[0])) out.delete(hits[0]);
     else for (const h of hits) out.add(h);
     return out;
   };
   const one = <T>(x: T | null): T[] => (x === null ? [] : [x]);
-  if (o) store.select({ elems: merge(store.state.elems, boxed ? view.boxElems(o, r) : one(view.pickElem(o, p.x, p.y))) });
+  if (o) store.select({ elems: merge(store.state.elems, boxed ? view.boxElems(o, r) : one(view.pickElem(o, p.x, p.y, e.pointerType !== 'mouse'))) });
   else store.select({ sel: merge(store.state.sel, boxed ? view.boxObjects(r) : one(view.pickObject(p.x, p.y))) });
 });
 

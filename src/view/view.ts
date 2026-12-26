@@ -28,6 +28,8 @@ export class View {
   /** 기즈모가 붙는 자리 (선택한 것의 가운데) */
   readonly pivot = new THREE.Object3D();
   xray = false;
+  /** G/R/S 나 돌출로 움직이는 동안에는 기즈모를 치운다 */
+  hideGizmo = false;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly parts = new Map<number, Part>();
@@ -64,7 +66,7 @@ export class View {
     this.orbit.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
     this.orbit.addEventListener('change', () => this.render());
     this.gizmo = new TransformControls(this.camera, canvas);
-    this.gizmo.setSize(0.8);
+    this.gizmo.setSize(matchMedia('(pointer: coarse)').matches ? 1.15 : 0.8);
     this.gizmo.addEventListener('change', () => this.render());
     this.gizmo.addEventListener('dragging-changed', (e) => (this.orbit.enabled = !e.value));
     this.scene.add(this.gizmo.getHelper());
@@ -75,7 +77,7 @@ export class View {
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.render();
+      this.renderer.render(this.scene, this.camera); // 크기가 바뀌면 화면이 지워지므로 바로 그린다
     }).observe(canvas);
   }
 
@@ -178,7 +180,7 @@ export class View {
   }
 
   placeGizmo(s: State): void {
-    const at = pivotOf(s);
+    const at = this.hideGizmo ? null : pivotOf(s);
     if (!at) return void this.gizmo.detach();
     this.pivot.position.copy(at);
     this.pivot.scale.set(1, 1, 1);
@@ -219,7 +221,7 @@ export class View {
   }
 
   /** 편집 중인 메시에서 화면의 점에 가장 가까운 요소 */
-  pickElem(o: Obj, x: number, y: number): string | null {
+  pickElem(o: Obj, x: number, y: number, touch: boolean): string | null {
     const mode = this.state.mode;
     if (mode === 'face') {
       const part = this.parts.get(o.id)!;
@@ -233,7 +235,7 @@ export class View {
     if (mode === 'vert')
       world.forEach((p, i) => {
         const d = this.toScreen(p)?.distanceTo(at) ?? Infinity;
-        if (d < 14) found.push({ key: String(i), d, p });
+        if (d < (touch ? 26 : 14)) found.push({ key: String(i), d, p });
       });
     else
       for (const key of meshEdges(o.mesh)) {
@@ -243,7 +245,7 @@ export class View {
         const ab = sb.clone().sub(sa);
         const t = THREE.MathUtils.clamp(at.clone().sub(sa).dot(ab) / (ab.lengthSq() || 1), 0, 1);
         const d = sa.addScaledVector(ab, t).distanceTo(at);
-        if (d < 10) found.push({ key, d, p: a.clone().lerp(b, t) });
+        if (d < (touch ? 22 : 10)) found.push({ key, d, p: a.clone().lerp(b, t) });
       }
     return found.sort((a, b) => a.d - b.d).find((f) => this.visible(f.p))?.key ?? null;
   }
@@ -287,7 +289,7 @@ export class View {
     const ball = box.getBoundingSphere(new THREE.Sphere());
     const dir = this.camera.position.clone().sub(this.orbit.target).normalize();
     this.orbit.target.copy(ball.center);
-    this.camera.position.copy(ball.center).addScaledVector(dir, Math.max(0.5, ball.radius) * 3.2);
+    this.camera.position.copy(ball.center).addScaledVector(dir, (Math.max(0.5, ball.radius) * 3.2) / Math.min(1, this.camera.aspect));
     this.orbit.update();
   }
 
