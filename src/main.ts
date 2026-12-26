@@ -1,7 +1,8 @@
 /** 시작점: 화면·패널·입력을 묶고 명령을 실행한다 */
 import { Matrix3, TOUCH, Vector2, Vector3 } from 'three';
 import { subdivideFaces } from './core/cut';
-import { allElems, convertElems, deleteElems, edgeKey, edgeVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh } from './core/mesh';
+import { removeElems } from './core/dissolve';
+import { allElems, convertElems, edgeKey, edgeVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh } from './core/mesh';
 import { isSymmetric, mirrorObj, pairExtruded, symmetrize, twins, type Axis } from './core/mirror';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
@@ -215,7 +216,8 @@ function remove(): void {
     return;
   }
   if (!s.elems.size) return;
-  const mesh = deleteElems(o.mesh, s.mode, store.withTwins(o.mesh, s.mode, s.elems));
+  const mesh = removeElems(o.mesh, s.mode, store.withTwins(o.mesh, s.mode, s.elems));
+  if (s.mode === 'edge' && mesh.faces.length === o.mesh.faces.length) return toast('이 선들은 지우면 면이 이어지지 않아서 그대로 두었습니다. 조금씩 나눠서 지워 보세요.');
   if (mesh.faces.length) store.commit({ objects: replaceObj(s.objects, o.id, { mesh }), elems: new Set() });
   else store.commit({ objects: s.objects.filter((x) => x.id !== o.id), sel: new Set(), edit: null, elems: new Set() });
 }

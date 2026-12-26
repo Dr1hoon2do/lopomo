@@ -96,12 +96,7 @@ export function allElems(m: Mesh, mode: ElemMode): Set<string> {
   return new Set((mode === 'vert' ? m.verts : m.faces).map((_, i) => String(i)));
 }
 
-/** 선택한 요소와 그것에 닿은 면을 지운다 */
-export function deleteElems(m: Mesh, mode: ElemMode, elems: Elems): Mesh {
-  const hit = (f: Face, i: number): boolean =>
-    mode === 'face' ? elems.has(String(i)) : mode === 'edge' ? faceEdges(f).some((k) => elems.has(k)) : f.v.some((v) => elems.has(String(v)));
-  return compact({ verts: m.verts, faces: m.faces.filter((f, i) => !hit(f, i)) });
-}
+export const deleteFaces = (m: Mesh, sel: Elems): Mesh => compact({ verts: m.verts, faces: m.faces.filter((_, i) => !sel.has(String(i))) });
 
 export function paintFaces(m: Mesh, faces: Elems, color: number): Mesh {
   return { verts: m.verts, faces: m.faces.map((f, i) => (faces.has(String(i)) ? { ...f, color } : f)) };

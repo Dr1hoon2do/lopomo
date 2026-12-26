@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { allElems, convertElems, deleteElems, elemVerts, extrudeEdges, extrudeFaces, faceNormal, triangulate, type Mesh, type V3 } from '../src/core/mesh';
+import { allElems, convertElems, deleteFaces, elemVerts, extrudeEdges, extrudeFaces, faceNormal, triangulate, type Mesh, type V3 } from '../src/core/mesh';
 import { PRIMITIVES } from '../src/core/primitives';
 import { Store, type Obj } from '../src/core/store';
 import { applyDelta, pivotOf } from '../src/core/transform';
@@ -66,8 +66,8 @@ describe('편집 연산', () => {
   });
 
   it('지우면 안 쓰는 점도 사라진다', () => {
-    expect(deleteElems(cube(), 'vert', new Set(['0']))).toMatchObject({ verts: { length: 7 }, faces: { length: 3 } });
-    expect(deleteElems(cube(), 'face', allElems(cube(), 'face')).verts).toEqual([]);
+    expect(deleteFaces(cube(), new Set(['0', '2', '4']))).toMatchObject({ verts: { length: 7 }, faces: { length: 3 } });
+    expect(deleteFaces(cube(), allElems(cube(), 'face')).verts).toEqual([]);
   });
 
   it('선택 단위를 바꾼다', () => {
