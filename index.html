@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>lopomo 로우폴리 모델러</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%23ffc93c' d='M8 1 15 5 8 9 1 5z'/><path fill='%234a746c' d='M1 5l7 4v6l-7-4z'/><path fill='%2316302c' d='M15 5 8 9v6l7-4z'/></svg>" />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>lopomo</h1>
+      <button popovertarget="file-menu">파일</button>
+      <button popovertarget="add-menu">추가</button>
+      <button popovertarget="view-menu">보기</button>
+      <div class="group" role="group" aria-label="작업 모드">
+        <button data-cmd="object" title="Tab">오브젝트</button>
+        <button data-cmd="edit" title="Tab">편집</button>
+      </div>
+      <div class="group" role="group" aria-label="선택 단위" id="elem-modes">
+        <button data-cmd="vert" title="1">점</button>
+        <button data-cmd="edge" title="2">선</button>
+        <button data-cmd="face" title="3">면</button>
+      </div>
+      <span class="space"></span>
+      <button data-cmd="undo" title="Ctrl+Z">실행 취소</button>
+      <button data-cmd="redo" title="Ctrl+Shift+Z">다시 실행</button>
+      <button popovertarget="help">단축키</button>
+    </header>
+
+    <div popover id="file-menu" class="menu">
+      <button data-cmd="new">새로 만들기</button>
+      <button data-cmd="open">프로젝트 열기 <kbd>Ctrl O</kbd></button>
+      <button data-cmd="save">프로젝트 저장 <kbd>Ctrl S</kbd></button>
+      <hr />
+      <button data-cmd="import">모델 불러오기</button>
+      <hr />
+      <button data-cmd="export-glb">GLB로 내보내기</button>
+      <button data-cmd="export-fbx">FBX로 내보내기</button>
+      <button data-cmd="export-obj">OBJ로 내보내기</button>
+      <button data-cmd="export-stl">STL로 내보내기</button>
+    </div>
+    <div popover id="add-menu" class="menu">
+      <label>둘레 면 수 <input id="sides" type="number" min="3" max="64" value="8" /></label>
+      <hr />
+      <div id="shapes"></div>
+    </div>
+    <div popover id="view-menu" class="menu">
+      <button data-cmd="frame">선택에 맞추기 <kbd>F</kbd></button>
+      <button data-cmd="xray">투시 <kbd>Alt Z</kbd></button>
+      <hr />
+      <button data-cmd="front">앞 <kbd>Num 1</kbd></button>
+      <button data-cmd="right">오른쪽 <kbd>Num 3</kbd></button>
+      <button data-cmd="top">위 <kbd>Num 7</kbd></button>
+    </div>
+    <div popover id="help">
+      <h2>단축키</h2>
+      <dl>
+        <dt>시점</dt><dd>휠 버튼 또는 오른쪽 버튼 드래그로 회전, Shift를 함께 누르면 이동, 휠로 확대</dd>
+        <dt>선택</dt><dd>클릭, Shift+클릭으로 추가, 드래그로 상자 선택, <kbd>A</kbd> 전체, <kbd>Alt A</kbd> 해제</dd>
+        <dt><kbd>Tab</kbd></dt><dd>오브젝트와 편집 전환</dd>
+        <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>점, 선, 면 선택</dd>
+        <dt><kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd></dt><dd>이동, 회전, 크기. 이어서 <kbd>X</kbd> <kbd>Y</kbd> <kbd>Z</kbd>로 축 고정, 숫자로 정확한 값, Ctrl로 눈금 맞춤. 클릭하면 확정, Esc는 취소</dd>
+        <dt><kbd>E</kbd></dt><dd>돌출 (편집 모드)</dd>
+        <dt><kbd>Shift D</kbd></dt><dd>오브젝트 복제</dd>
+        <dt><kbd>X</kbd> <kbd>Delete</kbd></dt><dd>삭제</dd>
+      </dl>
+    </div>
+
+    <nav aria-label="도구">
+      <button data-cmd="tool-translate" title="G를 누르면 바로 이동">이동<kbd>G</kbd></button>
+      <button data-cmd="tool-rotate" title="R을 누르면 바로 회전">회전<kbd>R</kbd></button>
+      <button data-cmd="tool-scale" title="S를 누르면 바로 크기 조절">크기<kbd>S</kbd></button>
+      <hr />
+      <button data-cmd="extrude">돌출<kbd>E</kbd></button>
+      <button data-cmd="duplicate">복제<kbd>⇧D</kbd></button>
+      <button data-cmd="delete">삭제<kbd>X</kbd></button>
+    </nav>
+
+    <main>
+      <canvas id="canvas" tabindex="0" aria-label="3D 작업 화면"></canvas>
+      <div id="marquee" hidden></div>
+      <p id="empty" hidden>비어 있습니다. 위쪽 추가 메뉴에서 도형을 놓거나 모델 파일을 여기로 끌어오세요.</p>
+      <p id="toast" role="status"></p>
+    </main>
+
+    <aside>
+      <section>
+        <h2>오브젝트</h2>
+        <ul id="outliner"></ul>
+      </section>
+      <section id="props">
+        <h2>속성</h2>
+        <label class="name">이름 <input id="name" type="text" maxlength="80" /></label>
+        <div id="numbers"></div>
+        <p id="stats"></p>
+      </section>
+      <section>
+        <h2>색</h2>
+        <div id="palette"></div>
+        <label class="custom">직접 고르기 <input id="custom" type="color" /></label>
+        <p class="hint" id="paint-hint"></p>
+      </section>
+    </aside>
+
+    <footer id="status"></footer>
+    <div id="shield" hidden></div>
+    <input type="file" id="picker" hidden />
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

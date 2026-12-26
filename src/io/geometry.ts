@@ -1,0 +1,113 @@
+/** 메시 ↔ Three.js 모양 */
+import * as THREE from 'three';
+import { compact, faceNormal, triangulate, type Face, type Mesh, type V3 } from '../core/mesh';
+import type { Obj } from '../core/store';
+
+/** 면마다 각진 삼각형 모양. triFace[삼각형 번호] = 면 번호. order 는 면을 늘어놓는 순서 */
+export function flatGeometry(m: Mesh, order = m.faces.map((_, i) => i)): { geo: THREE.BufferGeometry; triFace: number[] } {
+  const pos: number[] = [];
+  const normal: number[] = [];
+  const triFace: number[] = [];
+  for (const i of order) {
+    const n = faceNormal(m, m.faces[i]);
+    for (const tri of triangulate(m, m.faces[i])) {
+      triFace.push(i);
+      for (const v of tri) {
+        pos.push(...m.verts[v]);
+        normal.push(n.x, n.y, n.z);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  return { geo, triFace };
+}
+
+export const colorName = (c: number): string => `color_${c.toString(16).padStart(6, '0')}`;
+
+/** 내보낼 장면. 색 하나가 재질 하나가 되고, 재질은 오브젝트끼리 나눠 쓴다 */
+export function toScene(objects: Obj[]): THREE.Scene {
+  const scene = new THREE.Scene();
+  const mats = new Map<number, THREE.MeshStandardMaterial>();
+  const material = (c: number): THREE.MeshStandardMaterial => {
+    let m = mats.get(c);
+    if (!m) mats.set(c, (m = new THREE.MeshStandardMaterial({ name: colorName(c), color: c, roughness: 1, metalness: 0 })));
+    return m;
+  };
+  for (const o of objects) {
+    const colors = [...new Set(o.mesh.faces.map((f) => f.color))];
+    const order = colors.flatMap((c) => o.mesh.faces.flatMap((f, i) => (f.color === c ? [i] : [])));
+    const { geo, triFace } = flatGeometry(o.mesh, order);
+    let start = 0;
+    colors.forEach((c, slot) => {
+      const count = triFace.filter((f) => o.mesh.faces[f].color === c).length * 3;
+      geo.addGroup(start, count, slot);
+      start += count;
+    });
+    const mesh = new THREE.Mesh(geo, colors.length === 1 ? material(colors[0]) : colors.map(material));
+    mesh.name = o.name;
+    mesh.position.set(...o.pos);
+    mesh.rotation.set(...o.rot);
+    mesh.scale.set(...o.scale);
+    scene.add(mesh);
+  }
+  scene.updateMatrixWorld(true);
+  return scene;
+}
+
+/** 같은 자리의 점을 하나로 합치며 면을 모은다 */
+class Welder {
+  private readonly at = new Map<string, number>();
+  readonly mesh: Mesh = { verts: [], faces: [] };
+
+  add(points: V3[], color: number): void {
+    const v = points.map((p) => {
+      const key = p.map((n) => Math.round(n * 1e5)).join();
+      let i = this.at.get(key);
+      if (i === undefined) this.at.set(key, (i = this.mesh.verts.push(p) - 1));
+      return i;
+    });
+    if (new Set(v).size === 3) this.mesh.faces.push({ v, color } satisfies Face);
+  }
+}
+
+/**
+ * 불러온 Three.js 장면을 오브젝트로 바꾼다. 회전과 크기는 점에 구워 넣고 위치만 남긴다.
+ * owner 가 같은 값을 돌려주는 메시들은 한 오브젝트로 합친다 (GLB 는 재질마다 메시를 나눠 담는다).
+ */
+export function fromScene(root: THREE.Object3D, firstId: number, fallbackName: string, owner: (m: THREE.Mesh) => THREE.Object3D = (m) => m): Obj[] {
+  root.updateMatrixWorld(true);
+  const groups = new Map<THREE.Object3D, { origin: THREE.Vector3; weld: Welder }>();
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    const pos = mesh.isMesh ? mesh.geometry.getAttribute('position') : undefined;
+    if (!pos) return;
+    const key = owner(mesh);
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { origin: new THREE.Vector3().setFromMatrixPosition(key.matrixWorld), weld: new Welder() }));
+    const { origin, weld } = g;
+    const mats = ([] as THREE.Material[]).concat(mesh.material) as THREE.MeshStandardMaterial[];
+    const vcol = mats[0]?.vertexColors ? mesh.geometry.getAttribute('color') : undefined;
+    const index = mesh.geometry.index;
+    const flip = mesh.matrixWorld.determinant() < 0;
+    const total = index?.count ?? pos.count;
+    const ranges = Array.isArray(mesh.material) ? mesh.geometry.groups : [{ start: 0, count: total, materialIndex: 0 }];
+    for (const r of ranges) {
+      const base = mats[r.materialIndex ?? 0]?.color ?? new THREE.Color(1, 1, 1);
+      for (let t = r.start; t + 2 < Math.min(total, r.start + r.count); t += 3) {
+        const ids = [t, t + 1, t + 2].map((k) => index?.getX(k) ?? k);
+        if (flip) ids.reverse();
+        const color = base.clone();
+        if (vcol) color.multiply(new THREE.Color(...[0, 1, 2].map((c) => ids.reduce((s, i) => s + vcol.getComponent(i, c), 0) / 3)));
+        weld.add(
+          ids.map((i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).sub(origin).toArray()),
+          color.getHex(),
+        );
+      }
+    }
+  });
+  return [...groups]
+    .filter(([, g]) => g.weld.mesh.faces.length)
+    .map(([node, g], i) => ({ id: firstId + i, name: node.name || fallbackName, pos: g.origin.toArray(), rot: [0, 0, 0], scale: [1, 1, 1], mesh: compact(g.weld.mesh) }));
+}

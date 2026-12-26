@@ -1,0 +1,300 @@
+/** 3D 화면: 상태를 그리고, 화면의 한 점이 무엇을 가리키는지 찾는다. 상태를 바꾸지 않는다 */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { edgeVerts, elemVerts, meshEdges, type Mesh } from '../core/mesh';
+import type { Obj, State } from '../core/store';
+import { objMatrix, pivotOf, selectedPoints } from '../core/transform';
+import { flatGeometry } from '../io/geometry';
+
+const MAT = 0x4a746c;
+const INK = 0x16302c;
+const PICK = 0xffc93c;
+
+interface Part {
+  src: Mesh;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
+  triFace: number[];
+}
+export type Rect = { x0: number; y0: number; x1: number; y1: number };
+
+export class View {
+  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.01, 2000);
+  readonly orbit: OrbitControls;
+  readonly gizmo: TransformControls;
+  /** 기즈모가 붙는 자리 (선택한 것의 가운데) */
+  readonly pivot = new THREE.Object3D();
+  xray = false;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly parts = new Map<number, Part>();
+  private readonly overlay = new THREE.Group();
+  private readonly ray = new THREE.Raycaster();
+  private queued = false;
+  private state!: State;
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    this.scene.background = new THREE.Color(MAT);
+    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
+    sun.position.set(3, 6, 4);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8f9f9a, 1.7), sun);
+    const line = (at: number, cross: boolean): THREE.Vector3[] =>
+      // 한 칸씩 끊는다. 카메라 뒤로 이어지는 긴 선을 통째로 버리는 소프트웨어 렌더러가 있다
+      Array.from({ length: 40 }, (_, i) => [i - 20, i - 19]).flat().map((n) => (cross ? new THREE.Vector3(n, 0, at) : new THREE.Vector3(at, 0, n)));
+    const lines = (color: number, pts: THREE.Vector3[]): THREE.LineSegments =>
+      new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color }));
+    const grid = Array.from({ length: 41 }, (_, i) => i - 20).filter((n) => n !== 0);
+    const both = (ns: number[]): THREE.Vector3[] => ns.flatMap((n) => [...line(n, true), ...line(n, false)]);
+    this.scene.add(
+      lines(0x638f86, both(grid.filter((n) => n % 5))),
+      lines(0x93b9b0, both(grid.filter((n) => n % 5 === 0))),
+      lines(0xff8a7a, line(0, true)),
+      lines(0x8fc7ff, line(0, false)),
+      this.overlay,
+      this.pivot,
+    );
+
+    this.camera.position.set(3.2, 2.6, 4.2);
+    this.orbit = new OrbitControls(this.camera, canvas);
+    this.orbit.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
+    this.orbit.addEventListener('change', () => this.render());
+    this.gizmo = new TransformControls(this.camera, canvas);
+    this.gizmo.setSize(0.8);
+    this.gizmo.addEventListener('change', () => this.render());
+    this.gizmo.addEventListener('dragging-changed', (e) => (this.orbit.enabled = !e.value));
+    this.scene.add(this.gizmo.getHelper());
+
+    new ResizeObserver(() => {
+      const { clientWidth: w, clientHeight: h } = canvas;
+      if (!w || !h) return;
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.render();
+    }).observe(canvas);
+  }
+
+  render(): void {
+    if (this.queued) return;
+    this.queued = true;
+    requestAnimationFrame(() => {
+      this.queued = false;
+      this.renderer.render(this.scene, this.camera);
+    });
+  }
+
+  sync(s: State): void {
+    this.state = s;
+    for (const [id, p] of this.parts)
+      if (!s.objects.some((o) => o.id === id)) {
+        this.scene.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        p.mesh.material.dispose();
+        this.parts.delete(id);
+      }
+    for (const o of s.objects) this.syncPart(o);
+    this.drawOverlay(s);
+    if (!this.gizmo.dragging) this.placeGizmo(s);
+    this.render();
+  }
+
+  private syncPart(o: Obj): void {
+    let p = this.parts.get(o.id);
+    if (!p) {
+      // 선을 면 위에 또렷하게 그리려고 면을 살짝 뒤로 민다
+      const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+      p = { src: { verts: [], faces: [] }, mesh: new THREE.Mesh(new THREE.BufferGeometry(), material), triFace: [] };
+      p.mesh.userData.id = o.id;
+      p.mesh.matrixAutoUpdate = false;
+      this.scene.add(p.mesh);
+      this.parts.set(o.id, p);
+    }
+    if (p.src !== o.mesh) {
+      const { geo, triFace } = flatGeometry(o.mesh);
+      const c = new THREE.Color();
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(triFace.flatMap((f) => { const rgb = c.set(o.mesh.faces[f].color).toArray(); return [...rgb, ...rgb, ...rgb]; }), 3));
+      p.mesh.geometry.dispose();
+      p.mesh.geometry = geo;
+      p.triFace = triFace;
+      p.src = o.mesh;
+    }
+    const m = p.mesh.material;
+    if (m.transparent !== this.xray) {
+      Object.assign(m, { transparent: this.xray, opacity: this.xray ? 0.45 : 1, depthWrite: !this.xray });
+      m.needsUpdate = true;
+    }
+    p.mesh.matrix.copy(objMatrix(o));
+    p.mesh.matrixWorld.copy(p.mesh.matrix);
+  }
+
+  private lines(m: Mesh, keys: Iterable<string>, color: number, width: number): THREE.Object3D {
+    const pos = [...keys].flatMap((k) => edgeVerts(k).flatMap((v) => m.verts[v]));
+    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pos), new LineMaterial({ color, linewidth: width, depthTest: !this.xray }));
+    l.frustumCulled = false;
+    return l;
+  }
+
+  private points(m: Mesh, ids: Iterable<number>, color: number, size: number): THREE.Object3D {
+    const geo = new THREE.BufferGeometry().setFromPoints([...ids].map((i) => new THREE.Vector3(...m.verts[i])));
+    const p = new THREE.Points(geo, new THREE.PointsMaterial({ color, size: size * this.renderer.getPixelRatio(), sizeAttenuation: false, depthTest: !this.xray }));
+    p.frustumCulled = false;
+    return p;
+  }
+
+  private drawOverlay(s: State): void {
+    this.overlay.traverse((o) => {
+      (o as THREE.Mesh).geometry?.dispose();
+      ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose();
+    });
+    this.overlay.clear();
+    for (const o of s.objects) {
+      const editing = o.id === s.edit;
+      if (!editing && !s.sel.has(o.id)) continue;
+      const g = new THREE.Group();
+      objMatrix(o).decompose(g.position, g.quaternion, g.scale);
+      this.overlay.add(g);
+      const edges = meshEdges(o.mesh);
+      if (!edges.size) continue;
+      if (!editing) {
+        g.add(this.lines(o.mesh, edges, PICK, 2));
+        continue;
+      }
+      // 고른 것은 빼고 그린다. 같은 자리에 겹치면 얼룩진다
+      g.add(this.lines(o.mesh, s.mode === 'edge' ? [...edges].filter((k) => !s.elems.has(k)) : edges, INK, 1.25));
+      if (s.mode === 'vert') g.add(this.points(o.mesh, [...o.mesh.verts.keys()].filter((i) => !s.elems.has(String(i))), INK, 7));
+      if (!s.elems.size) continue;
+      if (s.mode === 'vert') g.add(this.points(o.mesh, elemVerts(o.mesh, 'vert', s.elems), PICK, 10));
+      else if (s.mode === 'edge') g.add(this.lines(o.mesh, s.elems, PICK, 4));
+      else {
+        const { geo } = flatGeometry(o.mesh, [...s.elems].map(Number));
+        g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: PICK, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, depthTest: !this.xray })));
+      }
+    }
+  }
+
+  placeGizmo(s: State): void {
+    const at = pivotOf(s);
+    if (!at) return void this.gizmo.detach();
+    this.pivot.position.copy(at);
+    this.pivot.scale.set(1, 1, 1);
+    this.pivot.rotation.set(0, 0, 0);
+    const only = s.edit === null && s.sel.size === 1 ? s.objects.find((o) => s.sel.has(o.id)) : undefined;
+    if (only && this.gizmo.mode === 'scale') this.pivot.rotation.set(...only.rot);
+    this.pivot.updateMatrixWorld();
+    this.gizmo.attach(this.pivot);
+  }
+
+  /** 월드 좌표 → 캔버스 안의 픽셀. 카메라 뒤면 null */
+  toScreen(p: THREE.Vector3): THREE.Vector2 | null {
+    const v = p.clone().project(this.camera);
+    return v.z > 1 || v.z < -1 ? null : new THREE.Vector2(((v.x + 1) / 2) * this.canvas.clientWidth, ((1 - v.y) / 2) * this.canvas.clientHeight);
+  }
+
+  rayAt(x: number, y: number): THREE.Ray {
+    const ndc = new THREE.Vector2((x / this.canvas.clientWidth) * 2 - 1, 1 - (y / this.canvas.clientHeight) * 2);
+    this.ray.near = 0;
+    this.ray.far = Infinity;
+    this.ray.setFromCamera(ndc, this.camera);
+    return this.ray.ray;
+  }
+
+  private visible(p: THREE.Vector3): boolean {
+    if (this.xray) return true;
+    const dir = p.clone().sub(this.camera.position);
+    const dist = dir.length();
+    this.ray.set(this.camera.position, dir.normalize());
+    this.ray.near = 0;
+    this.ray.far = dist * 0.999 - 1e-4;
+    return !this.ray.intersectObjects([...this.parts.values()].map((q) => q.mesh), false).length;
+  }
+
+  pickObject(x: number, y: number): number | null {
+    this.rayAt(x, y);
+    return this.ray.intersectObjects([...this.parts.values()].map((p) => p.mesh), false)[0]?.object.userData.id ?? null;
+  }
+
+  /** 편집 중인 메시에서 화면의 점에 가장 가까운 요소 */
+  pickElem(o: Obj, x: number, y: number): string | null {
+    const mode = this.state.mode;
+    if (mode === 'face') {
+      const part = this.parts.get(o.id)!;
+      this.rayAt(x, y);
+      const hit = this.ray.intersectObject(part.mesh, false)[0];
+      return hit ? String(part.triFace[hit.faceIndex!]) : null;
+    }
+    const world = this.worldVerts(o);
+    const at = new THREE.Vector2(x, y);
+    const found: { key: string; d: number; p: THREE.Vector3 }[] = [];
+    if (mode === 'vert')
+      world.forEach((p, i) => {
+        const d = this.toScreen(p)?.distanceTo(at) ?? Infinity;
+        if (d < 14) found.push({ key: String(i), d, p });
+      });
+    else
+      for (const key of meshEdges(o.mesh)) {
+        const [a, b] = edgeVerts(key).map((i) => world[i]);
+        const [sa, sb] = [this.toScreen(a), this.toScreen(b)];
+        if (!sa || !sb) continue;
+        const ab = sb.clone().sub(sa);
+        const t = THREE.MathUtils.clamp(at.clone().sub(sa).dot(ab) / (ab.lengthSq() || 1), 0, 1);
+        const d = sa.addScaledVector(ab, t).distanceTo(at);
+        if (d < 10) found.push({ key, d, p: a.clone().lerp(b, t) });
+      }
+    return found.sort((a, b) => a.d - b.d).find((f) => this.visible(f.p))?.key ?? null;
+  }
+
+  private worldVerts(o: Obj): THREE.Vector3[] {
+    const mat = objMatrix(o);
+    return o.mesh.verts.map((v) => new THREE.Vector3(...v).applyMatrix4(mat));
+  }
+
+  /** 사각형 안에 든 요소. 점은 자기 자리, 선과 면은 가운데로 판단한다 */
+  boxElems(o: Obj, r: Rect): string[] {
+    const world = this.worldVerts(o);
+    const mode = this.state.mode;
+    const mid = (ids: number[]): THREE.Vector3 => ids.reduce((s, i) => s.add(world[i]), new THREE.Vector3()).divideScalar(ids.length);
+    const list: [string, THREE.Vector3][] =
+      mode === 'vert' ? world.map((p, i) => [String(i), p])
+      : mode === 'edge' ? [...meshEdges(o.mesh)].map((k) => [k, mid(edgeVerts(k))])
+      : o.mesh.faces.map((f, i) => [String(i), mid(f.v)]);
+    return list.filter(([, p]) => this.inRect(p, r) && this.visible(p)).map(([k]) => k);
+  }
+
+  boxObjects(r: Rect): number[] {
+    return this.state.objects.filter((o) => this.worldVerts(o).some((p) => this.inRect(p, r))).map((o) => o.id);
+  }
+
+  private inRect(p: THREE.Vector3, r: Rect): boolean {
+    const s = this.toScreen(p);
+    return !!s && s.x >= r.x0 && s.x <= r.x1 && s.y >= r.y0 && s.y <= r.y1;
+  }
+
+  /** 선택한 것(없으면 전체)이 화면에 차게 한다 */
+  frame(): void {
+    const s = this.state;
+    const box = new THREE.Box3();
+    if (s.edit !== null) box.setFromPoints(selectedPoints(s));
+    if (box.isEmpty()) {
+      const only = s.edit !== null ? [s.edit] : s.sel.size ? [...s.sel] : [...this.parts.keys()];
+      for (const id of only) for (const p of this.worldVerts(s.objects.find((o) => o.id === id)!)) box.expandByPoint(p);
+    }
+    if (box.isEmpty()) return;
+    const ball = box.getBoundingSphere(new THREE.Sphere());
+    const dir = this.camera.position.clone().sub(this.orbit.target).normalize();
+    this.orbit.target.copy(ball.center);
+    this.camera.position.copy(ball.center).addScaledVector(dir, Math.max(0.5, ball.radius) * 3.2);
+    this.orbit.update();
+  }
+
+  /** 정해진 방향에서 본다 */
+  look(x: number, y: number, z: number): void {
+    const dist = this.camera.position.distanceTo(this.orbit.target);
+    this.camera.position.copy(this.orbit.target).addScaledVector(new THREE.Vector3(x, y, z).normalize(), dist);
+    this.orbit.update();
+  }
+}

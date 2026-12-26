@@ -1,0 +1,157 @@
+/** 블렌더식 G/R/S: 누르면 바로 마우스를 따라오고, 축과 숫자를 받고, 클릭하면 끝난다 */
+import * as THREE from 'three';
+import type { State, Store } from '../core/store';
+import { applyDelta, pivotOf } from '../core/transform';
+import type { View } from './view';
+
+export type Kind = 'move' | 'turn' | 'scale';
+interface Axis {
+  name: string;
+  dir: THREE.Vector3;
+}
+const AXES: Record<string, Axis> = {
+  KeyX: { name: 'X', dir: new THREE.Vector3(1, 0, 0) },
+  KeyY: { name: 'Y', dir: new THREE.Vector3(0, 1, 0) },
+  KeyZ: { name: 'Z', dir: new THREE.Vector3(0, 0, 1) },
+};
+export const SNAP = { move: 0.25, turn: Math.PI / 12, scale: 0.1 };
+const snap = (n: number, step: number, on: boolean): number => (on ? Math.round(n / step) * step : n);
+
+export class Modal {
+  private kind: Kind | null = null;
+  private base!: State;
+  private origin!: THREE.Vector3;
+  private axis: Axis | null = null;
+  private typed = '';
+  private from = new THREE.Vector2();
+  private now = new THREE.Vector2();
+  private ctrl = false;
+  private keep = false;
+
+  constructor(
+    private readonly store: Store,
+    private readonly view: View,
+    private readonly shield: HTMLElement,
+    private readonly onStatus: (text: string | null) => void,
+  ) {
+    const track = (e: PointerEvent): void => {
+      const r = view.canvas.getBoundingClientRect();
+      this.now.set(e.clientX - r.left, e.clientY - r.top);
+      this.ctrl = e.ctrlKey || e.metaKey;
+      if (this.kind) this.apply();
+    };
+    addEventListener('pointermove', track);
+    shield.addEventListener('pointerdown', (e) => {
+      track(e);
+      this.end(e.button === 0);
+    });
+    shield.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  get active(): boolean {
+    return this.kind !== null;
+  }
+
+  /**
+   * base 를 주면 거기서 시작한다 (돌출·복제 직후). 취소하면 그 변화까지 함께 사라진다.
+   * along 은 처음에 고정할 방향
+   */
+  start(kind: Kind, base?: State, along?: THREE.Vector3): boolean {
+    const s = base ?? this.store.state;
+    const at = pivotOf(s);
+    if (!at) return false;
+    this.kind = kind;
+    this.base = s;
+    this.origin = at;
+    this.keep = !!base;
+    this.axis = along?.lengthSq() ? { name: '면 방향', dir: along } : null;
+    this.typed = '';
+    this.from.copy(this.now);
+    this.shield.hidden = false;
+    this.view.gizmo.getHelper().visible = false;
+    this.apply();
+    return true;
+  }
+
+  /** 진행 중일 때 모든 키를 받는다 */
+  key(e: KeyboardEvent): void {
+    e.preventDefault();
+    if (e.code === 'Escape') return this.end(false);
+    if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') return this.end(true);
+    if (AXES[e.code]) this.axis = this.axis === AXES[e.code] ? null : AXES[e.code];
+    else if (e.key === 'Backspace') this.typed = this.typed.slice(0, -1);
+    else if (/^\d$/.test(e.key) || (e.key === '.' && !this.typed.includes('.'))) this.typed += e.key;
+    else if (e.key === '-') this.typed = this.typed.startsWith('-') ? this.typed.slice(1) : `-${this.typed}`;
+    this.ctrl = e.ctrlKey || e.metaKey;
+    this.apply();
+  }
+
+  private end(ok: boolean): void {
+    const next = this.store.state;
+    this.kind = null;
+    this.shield.hidden = true;
+    this.view.gizmo.getHelper().visible = true;
+    this.onStatus(null);
+    if (ok && (this.keep || next !== this.base)) this.store.commit(next);
+    else this.store.revert();
+  }
+
+  private apply(): void {
+    const typed = this.typed && this.typed !== '-' && this.typed !== '.' && this.typed !== '-.' ? Number(this.typed) : null;
+    const d = { move: new THREE.Vector3(), turn: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) };
+    let text: string;
+    if (this.kind === 'move') {
+      // 숫자만 치면 축을 고르지 않았어도 X 로 본다
+      const axis = this.axis ?? (typed !== null ? AXES.KeyX : null);
+      if (axis) {
+        const n = typed ?? snap(this.alongAxis(axis.dir), SNAP.move, this.ctrl);
+        d.move.copy(axis.dir).multiplyScalar(n);
+        text = `이동 ${axis.name} ${n.toFixed(2)}`;
+      } else {
+        const a = this.onPlane(this.from);
+        const b = this.onPlane(this.now);
+        if (a && b) d.move.subVectors(b, a);
+        d.move.set(snap(d.move.x, SNAP.move, this.ctrl), snap(d.move.y, SNAP.move, this.ctrl), snap(d.move.z, SNAP.move, this.ctrl));
+        text = `이동 ${d.move.toArray().map((n) => n.toFixed(2)).join(', ')}`;
+      }
+    } else {
+      const c = this.view.toScreen(this.origin) ?? new THREE.Vector2();
+      const a = this.from.clone().sub(c);
+      const b = this.now.clone().sub(c);
+      if (this.kind === 'turn') {
+        const toEye = this.view.camera.position.clone().sub(this.origin).normalize();
+        const dir = this.axis?.dir ?? toEye;
+        const mouse = Math.atan2(-b.y, b.x) - Math.atan2(-a.y, a.x);
+        const wrapped = Math.atan2(Math.sin(mouse), Math.cos(mouse)) * (dir.dot(toEye) < 0 ? -1 : 1);
+        const n = typed !== null ? THREE.MathUtils.degToRad(typed) : snap(wrapped, SNAP.turn, this.ctrl);
+        d.turn.setFromAxisAngle(dir, n);
+        text = `회전 ${this.axis?.name ?? '화면'} ${THREE.MathUtils.radToDeg(n).toFixed(1)}°`;
+      } else {
+        const n = typed ?? snap(b.length() / Math.max(1, a.length()), SNAP.scale, this.ctrl);
+        if (this.axis) d.scale.copy(this.axis.dir).multiplyScalar(n - 1).addScalar(1);
+        else d.scale.setScalar(n);
+        text = `크기 ${this.axis?.name ?? '전체'} ${n.toFixed(2)}배`;
+      }
+    }
+    this.onStatus(text);
+    this.store.preview(applyDelta(this.base, this.origin, d));
+  }
+
+  /** 마우스 자리를 기준점을 지나고 화면과 나란한 평면에 옮긴다 */
+  private onPlane(at: THREE.Vector2): THREE.Vector3 | null {
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(this.view.camera.getWorldDirection(new THREE.Vector3()), this.origin);
+    return this.view.rayAt(at.x, at.y).intersectPlane(plane, new THREE.Vector3());
+  }
+
+  /** 마우스가 축을 따라 움직인 거리 */
+  private alongAxis(dir: THREE.Vector3): number {
+    const at = (p: THREE.Vector2): number => {
+      const ray = this.view.rayAt(p.x, p.y);
+      const w = this.origin.clone().sub(ray.origin);
+      const b = dir.dot(ray.direction);
+      const den = 1 - b * b;
+      return den < 1e-3 ? 0 : (b * ray.direction.dot(w) - dir.dot(w)) / den; // 축을 정면으로 보면 거리를 알 수 없다
+    };
+    return at(this.now) - at(this.from);
+  }
+}
