@@ -1,8 +1,10 @@
 /** 시작점: 화면·패널·입력을 묶고 명령을 실행한다 */
 import { Matrix3, TOUCH, Vector2, Vector3 } from 'three';
+import { bevel } from './core/bevel';
 import { subdivideFaces } from './core/cut';
 import { removeElems } from './core/dissolve';
-import { allElems, convertElems, edgeKey, edgeVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh } from './core/mesh';
+import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh } from './core/mesh';
+import { mergeVerts } from './core/merge';
 import { isSymmetric, mirrorObj, pairExtruded, symmetrize, twins, type Axis } from './core/mirror';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
@@ -138,6 +140,36 @@ function subdivide(): void {
   const elems = new Set(from.flatMap((f, i) => (picked.has(String(f)) ? [String(i)] : [])));
   store.commit({ objects: replaceObj(s.objects, o.id, { mesh }), mode: picked.size ? 'face' : s.mode, elems });
   if (!picked.size) toast(`전체를 면 ${mesh.faces.length}개로 나눴습니다.`);
+}
+
+function bevelPicked(): void {
+  const s = store.state;
+  const o = store.editing;
+  if (!o || !s.elems.size) return;
+  const b = bevel(o.mesh, s.mode, store.withTwins(o.mesh, s.mode, s.elems));
+  if (!b) return toast('깎을 모서리가 없습니다. 두 면이 만나는 선을 고르세요.');
+  if (b.at(b.max).mesh.faces.length > MAX_FACES) return toast('면이 너무 많아져서 깎지 않았습니다. 일부만 골라 보세요.');
+  const size = Math.cbrt(Math.abs(o.scale[0] * o.scale[1] * o.scale[2])); // 폭은 눈에 보이는 크기로 잰다
+  modal.startWidth({
+    name: '베벨',
+    start: b.max * size * 0.25,
+    max: b.max * size,
+    make: (width) => {
+      const { mesh, made } = b.at(width / size);
+      return { ...s, objects: replaceObj(s.objects, o.id, { mesh }), mode: 'face', elems: made };
+    },
+  });
+}
+
+function merge(): void {
+  const s = store.state;
+  const o = store.editing;
+  if (!o || !s.elems.size) return;
+  const picked = elemVerts(o.mesh, s.mode, s.elems);
+  if (picked.size < 2) return toast('병합할 점을 둘 이상 고르세요. 여러 개나 상자를 켜면 한 번에 고를 수 있습니다.');
+  const { mesh, at } = mergeVerts(o.mesh, picked, store.sym);
+  if (!mesh.faces.length) return toast('모두 한 점으로 모으면 모양이 사라집니다. 일부만 고르세요.');
+  store.commit({ objects: replaceObj(s.objects, o.id, { mesh }), mode: 'vert', elems: new Set(at < 0 ? [] : [String(at)]) });
 }
 
 function leads(m: Mesh, face: string, picked: ReadonlySet<string>, axis: Axis): boolean {
@@ -333,6 +365,8 @@ const COMMANDS: Record<string, () => void> = {
   'brush-smooth': () => setBrush('smooth'),
   'brush-cut': () => setBrush('cut'),
   subdivide,
+  bevel: bevelPicked,
+  merge,
   extrude,
   duplicate,
   delete: remove,
@@ -402,7 +436,7 @@ const KEYS: Record<string, () => void> = {
   Numpad1: COMMANDS.front, Numpad3: COMMANDS.right, Numpad7: COMMANDS.top,
   KeyG: () => modal.start('move'), KeyR: () => modal.start('turn'), KeyS: () => modal.start('scale'),
   KeyE: extrude, KeyX: remove, Delete: remove, KeyF: COMMANDS.frame, KeyA: () => selectAll(true),
-  'Shift+KeyD': duplicate, 'Alt+KeyA': () => selectAll(false), 'Alt+KeyZ': COMMANDS.xray,
+  KeyM: merge, 'Ctrl+KeyB': bevelPicked, 'Shift+KeyD': duplicate, 'Alt+KeyA': () => selectAll(false), 'Alt+KeyZ': COMMANDS.xray,
   'Ctrl+KeyZ': COMMANDS.undo, 'Ctrl+Shift+KeyZ': COMMANDS.redo, 'Ctrl+KeyY': COMMANDS.redo,
   'Ctrl+KeyS': COMMANDS.save, 'Ctrl+KeyO': COMMANDS.open,
 };

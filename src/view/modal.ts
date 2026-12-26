@@ -1,5 +1,5 @@
 /**
- * 블렌더식 G/R/S: 누르면 바로 마우스를 따라오고, 축과 숫자를 받고, 클릭하면 끝난다.
+ * 블렌더식 G/R/S 와 베벨 폭: 누르면 바로 마우스를 따라오고, 축과 숫자를 받고, 클릭하면 끝난다.
  * 터치에서는 화면 어디든 끌면 끈 만큼 움직이고, 아래 막대의 확정·취소로 끝낸다
  */
 import * as THREE from 'three';
@@ -8,6 +8,13 @@ import { applyDelta, pivotOf } from '../core/transform';
 import type { View } from './view';
 
 export type Kind = 'move' | 'turn' | 'scale';
+/** 끌어서 폭 하나를 정하는 작업. make 는 폭에 맞는 모습을 만든다 */
+export interface Width {
+  name: string;
+  start: number;
+  max: number;
+  make: (width: number) => State;
+}
 interface Axis {
   name: string;
   dir: THREE.Vector3;
@@ -17,11 +24,12 @@ const AXES: Record<string, Axis> = {
   KeyY: { name: 'Y', dir: new THREE.Vector3(0, 1, 0) },
   KeyZ: { name: 'Z', dir: new THREE.Vector3(0, 0, 1) },
 };
-export const SNAP = { move: 0.25, turn: Math.PI / 12, scale: 0.1 };
+export const SNAP = { move: 0.25, turn: Math.PI / 12, scale: 0.1, width: 0.05 };
 const snap = (n: number, step: number, on: boolean): number => (on ? Math.round(n / step) * step : n);
 
 export class Modal {
-  private kind: Kind | null = null;
+  private kind: Kind | 'width' | null = null;
+  private width!: Width;
   private base!: State;
   private origin!: THREE.Vector3;
   private axis: Axis | null = null;
@@ -81,6 +89,16 @@ export class Modal {
    * along 은 처음에 고정할 방향
    */
   start(kind: Kind, base?: State, along?: THREE.Vector3): boolean {
+    return this.begin(kind, base, along);
+  }
+
+  /** 오른쪽이나 위로 끌면 넓어진다 */
+  startWidth(width: Width): boolean {
+    this.width = width;
+    return this.begin('width', this.store.state);
+  }
+
+  private begin(kind: Kind | 'width', base?: State, along?: THREE.Vector3): boolean {
     const s = base ?? this.store.state;
     const at = pivotOf(s);
     if (!at) return false;
@@ -94,6 +112,7 @@ export class Modal {
     this.from.copy(this.now);
     this.shield.hidden = false;
     this.bar.hidden = !this.touch;
+    this.bar.querySelector<HTMLElement>('.group')!.hidden = kind === 'width'; // 폭에는 축이 없다
     this.view.hideGizmo = true;
     this.apply();
     return true;
@@ -127,6 +146,13 @@ export class Modal {
     const typed = this.typed && this.typed !== '-' && this.typed !== '.' && this.typed !== '-.' ? Number(this.typed) : null;
     const d = { move: new THREE.Vector3(), turn: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) };
     let text: string;
+    if (this.kind === 'width') {
+      const { name, start, max, make } = this.width;
+      const pulled = (this.now.x - this.from.x - (this.now.y - this.from.y)) * this.view.pixelAt(this.origin);
+      const n = Math.min(max, Math.max(max / 100, typed ?? snap(start + pulled, SNAP.width, snapping)));
+      this.onStatus(`${name} ${n.toFixed(2)}`);
+      return this.store.preview(make(n));
+    }
     if (this.kind === 'move') {
       // 숫자만 치면 축을 고르지 않았어도 X 로 본다
       const axis = this.axis ?? (typed !== null ? AXES.KeyX : null);

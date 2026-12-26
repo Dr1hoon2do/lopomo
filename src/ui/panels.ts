@@ -107,13 +107,15 @@ export class Panels {
     press('multi', this.multi);
     press('box', this.box);
     press('snap', this.snap);
-    for (const cmd of ['extrude', 'subdivide']) document.querySelector<HTMLElement>(`[data-cmd=${cmd}]`)!.hidden = !editing;
+    document.querySelector<HTMLElement>('[data-cmd=extrude]')!.hidden = $('refine').hidden = !editing;
     document.querySelector<HTMLElement>('[data-cmd=duplicate]')!.hidden = editing;
     disable('undo', !this.store.canUndo);
     disable('redo', !this.store.canRedo);
     const chosen = editing ? s.elems.size : s.sel.size;
     disable('extrude', !editing || !chosen);
     disable('duplicate', editing || !chosen);
+    disable('bevel', !editing || !chosen);
+    disable('merge', !editing || !chosen);
     disable('delete', !chosen);
     $('empty').hidden = s.objects.length > 0;
 

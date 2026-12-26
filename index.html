@@ -57,6 +57,11 @@
       <button data-cmd="all">전체 선택 <kbd>A</kbd></button>
       <button popovertarget="help">조작법</button>
     </div>
+    <div popover id="refine-menu" class="menu">
+      <button data-cmd="bevel">베벨 (모서리 깎기) <kbd>Ctrl B</kbd></button>
+      <button data-cmd="merge">병합 (한 점으로 모으기) <kbd>M</kbd></button>
+      <button data-cmd="subdivide">나누기 (면을 잘게)</button>
+    </div>
     <div popover id="sym-menu" class="menu">
       <p>켜 두면 편집할 때 거울 건너편도 똑같이 바뀝니다.</p>
       <div class="group" role="group" aria-label="대칭 축">
@@ -82,6 +87,8 @@
       </dl>
       <h2>모양 다듬기 (편집)</h2>
       <dl>
+        <dt>베벨</dt><dd>다듬기 메뉴. 고른 모서리를 비스듬히 깎습니다. 끌어서 폭을 정하고 확정합니다. 점을 고르면 꼭짓점을, 면을 고르면 그 둘레를 깎습니다</dd>
+        <dt>병합</dt><dd>다듬기 메뉴. 고른 점들을 가운데 한 점으로 모읍니다</dd>
         <dt>나누기</dt><dd>고른 면을 잘게 나눕니다. 고르지 않으면 전체를 나눕니다</dd>
         <dt>삭제</dt><dd>점이나 선을 지우면 주변이 이어져 면으로 메워집니다. 구멍을 내려면 면을 골라 지우세요</dd>
         <dt>끌기</dt><dd>브러시. 모델을 잡아끌면 원 안의 점들이 부드럽게 따라옵니다</dd>
@@ -108,6 +115,7 @@
       <hr class="brush" />
       <label class="brush">크기 <input id="brush-size" type="range" min="25" max="160" value="70" /></label>
       <hr class="brush" />
+      <button data-cmd="subdivide" class="brush">나누기</button>
       <button data-cmd="tool-translate">이동<kbd>G</kbd></button>
       <button data-cmd="tool-rotate">회전<kbd>R</kbd></button>
       <button data-cmd="tool-scale">크기<kbd>S</kbd></button>
@@ -116,7 +124,7 @@
       <button data-cmd="box">상자</button>
       <hr />
       <button data-cmd="extrude">돌출<kbd>E</kbd></button>
-      <button data-cmd="subdivide" class="both">나누기</button>
+      <button id="refine" popovertarget="refine-menu">다듬기</button>
       <button data-cmd="duplicate">복제<kbd>⇧D</kbd></button>
       <button data-cmd="delete">삭제<kbd>X</kbd></button>
     </nav>
