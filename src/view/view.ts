@@ -11,7 +11,6 @@ import type { Obj, State } from '../core/store';
 import { objMatrix, pivotOf, selectedPoints } from '../core/transform';
 import { flatGeometry } from '../io/geometry';
 
-const MAT = 0x4a746c;
 const INK = 0x16302c;
 const PICK = 0xffc93c;
 const TWIN = 0xffeebb;
@@ -21,13 +20,13 @@ interface Part {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
   triFace: number[];
 }
-/** 바닥에 적는 방향. [글자, 색, 축, 부호] */
-const SIDES = [['앞', '#ffc93c', 2, 1], ['뒤', '#d5e4df', 2, -1], ['오른쪽', '#d5e4df', 0, 1], ['왼쪽', '#d5e4df', 0, -1]] as const;
+/** 바닥에 적는 방향. [글자, 축, 부호] */
+const SIDES = [['앞', 2, 1], ['뒤', 2, -1], ['오른쪽', 0, 1], ['왼쪽', 0, -1]] as const;
 
-function label(text: string, color: string): THREE.Sprite {
+function label(text: string): THREE.Sprite {
   const c = Object.assign(document.createElement('canvas'), { width: 256, height: 96 });
   const g = c.getContext('2d')!;
-  Object.assign(g, { font: '700 64px sans-serif', textAlign: 'center', textBaseline: 'middle', fillStyle: color });
+  Object.assign(g, { font: '700 64px sans-serif', textAlign: 'center', textBaseline: 'middle', fillStyle: '#fff' });
   g.fillText(text, 128, 50);
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -53,29 +52,30 @@ export class View {
   /** 덧그리는 재질. 버렸다 다시 만들면 끄는 동안 매번 셰이더를 컴파일해서 느려진다 */
   private readonly paints = new Map<string, THREE.Material>();
   private readonly ray = new THREE.Raycaster();
-  private readonly sides = SIDES.map(([text, color]) => label(text, color));
+  private readonly sides = SIDES.map(([text]) => label(text));
+  /** 가는 격자, 다섯 칸마다 굵은 격자, X 축, Z 축 */
+  private readonly floor: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>[];
+  /** 배경 위에서 잘 보이는 색 */
+  private ink = 0xffffff;
+  private marks = 1;
   private queued = false;
   private state!: State;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-    this.scene.background = new THREE.Color(MAT);
     const sun = new THREE.DirectionalLight(0xffffff, 2.1);
     sun.position.set(3, 6, 4);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8f9f9a, 1.7), sun);
     const line = (at: number, cross: boolean): THREE.Vector3[] =>
       // 한 칸씩 끊는다. 카메라 뒤로 이어지는 긴 선을 통째로 버리는 소프트웨어 렌더러가 있다
       Array.from({ length: 40 }, (_, i) => [i - 20, i - 19]).flat().map((n) => (cross ? new THREE.Vector3(n, 0, at) : new THREE.Vector3(at, 0, n)));
-    const lines = (color: number, pts: THREE.Vector3[]): THREE.LineSegments =>
-      new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color }));
+    const lines = (pts: THREE.Vector3[]) => new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial());
     const grid = Array.from({ length: 41 }, (_, i) => i - 20).filter((n) => n !== 0);
     const both = (ns: number[]): THREE.Vector3[] => ns.flatMap((n) => [...line(n, true), ...line(n, false)]);
+    this.floor = [both(grid.filter((n) => n % 5)), both(grid.filter((n) => n % 5 === 0)), line(0, true), line(0, false)].map(lines);
     this.scene.add(
-      lines(0x638f86, both(grid.filter((n) => n % 5))),
-      lines(0x93b9b0, both(grid.filter((n) => n % 5 === 0))),
-      lines(0xff8a7a, line(0, true)),
-      lines(0x8fc7ff, line(0, false)),
+      ...this.floor,
       this.overlay,
       this.pivot,
       ...this.sides,
@@ -86,7 +86,6 @@ export class View {
     this.orbit.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
     this.orbit.addEventListener('change', () => this.render());
     this.gizmo = new TransformControls(this.camera, canvas);
-    this.gizmo.setSize(matchMedia('(pointer: coarse)').matches ? 1.15 : 0.8);
     this.gizmo.addEventListener('change', () => this.render());
     this.gizmo.addEventListener('dragging-changed', (e) => (this.orbit.enabled = !e.value));
     this.scene.add(this.gizmo.getHelper());
@@ -110,6 +109,26 @@ export class View {
     });
   }
 
+  /** 설정대로 꾸민다. 격자와 글자는 배경이 밝으면 어둡게, 어두우면 밝게 바꾼다 */
+  setLook(look: { bg: string; grid: boolean; axes: boolean; dirs: boolean; marks: number }): void {
+    const bg = new THREE.Color(look.bg);
+    const [r, g, b] = bg.toArray(); // 선형 값이라 그대로 밝기를 셈할 수 있다
+    const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.35;
+    this.ink = light ? INK : 0xffffff;
+    this.marks = look.marks;
+    this.scene.background = bg;
+    const mix = (k: number): THREE.Color => new THREE.Color().setStyle(look.bg).convertLinearToSRGB().lerp(new THREE.Color(this.ink).convertLinearToSRGB(), k).convertSRGBToLinear();
+    const colors = [mix(0.14), mix(0.4), new THREE.Color(light ? 0xc8402e : 0xff8a7a), new THREE.Color(light ? 0x2a6fb5 : 0x8fc7ff)];
+    for (const [i, l] of this.floor.entries()) {
+      l.material.color.copy(colors[i]);
+      l.visible = i < 2 ? look.grid : look.axes;
+    }
+    for (const [i, s] of this.sides.entries()) {
+      s.material.color.copy(i ? mix(0.75) : new THREE.Color(light ? 0xa85a00 : PICK));
+      s.visible = look.dirs;
+    }
+  }
+
   sync(s: State, sym: Axes): void {
     this.state = s;
     for (const [id, p] of this.parts)
@@ -130,7 +149,7 @@ export class View {
   private placeSides(): void {
     const box = new THREE.Box3();
     for (const p of this.parts.values()) box.expandByObject(p.mesh);
-    for (const [i, [, , axis, sign]] of SIDES.entries()) {
+    for (const [i, [, axis, sign]] of SIDES.entries()) {
       const reach = Math.max(0.5, (sign > 0 ? box.max : box.min).getComponent(axis) * sign); // 비었으면 -Infinity 라 0.5 가 된다
       this.sides[i].position.set(0, 0, 0).setComponent(axis, sign * (reach + 0.6));
     }
@@ -174,14 +193,14 @@ export class View {
 
   private lines(m: Mesh, keys: Iterable<string>, color: number, width: number): THREE.Object3D {
     const pos = [...keys].flatMap((k) => edgeVerts(k).flatMap((v) => m.verts[v]));
-    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pos), this.paint(`line ${color} ${width}`, () => new LineMaterial({ color, linewidth: width })) as LineMaterial);
+    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pos), this.paint(`line ${color} ${width * this.marks}`, () => new LineMaterial({ color, linewidth: width * this.marks })) as LineMaterial);
     l.frustumCulled = false;
     return l;
   }
 
   private points(m: Mesh, ids: Iterable<number>, color: number, size: number): THREE.Object3D {
     const geo = new THREE.BufferGeometry().setFromPoints([...ids].map((i) => new THREE.Vector3(...m.verts[i])));
-    const p = new THREE.Points(geo, this.paint(`point ${color} ${size}`, () => new THREE.PointsMaterial({ color, size, sizeAttenuation: false })));
+    const p = new THREE.Points(geo, this.paint(`point ${color} ${size * this.marks}`, () => new THREE.PointsMaterial({ color, size: size * this.marks, sizeAttenuation: false })));
     p.frustumCulled = false;
     return p;
   }
@@ -224,7 +243,7 @@ export class View {
     const box = new THREE.Box3().setFromPoints(m.verts.map((v) => new THREE.Vector3(...v)));
     const c = box.getCenter(new THREE.Vector3()).setComponent(axis, 0);
     const size = box.getSize(new THREE.Vector3()).multiplyScalar(1.3).addScalar(0.15).setComponent(axis, 1e-4);
-    const plane = new THREE.Mesh(new THREE.BoxGeometry(...size.toArray()), this.paint('mirror', () => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, depthWrite: false })));
+    const plane = new THREE.Mesh(new THREE.BoxGeometry(...size.toArray()), this.paint(`mirror ${this.ink}`, () => new THREE.MeshBasicMaterial({ color: this.ink, transparent: true, opacity: 0.16, depthWrite: false })));
     plane.position.copy(c);
     return plane;
   }

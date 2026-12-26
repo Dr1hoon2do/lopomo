@@ -135,11 +135,10 @@ export class Panels {
     const name = $<HTMLInputElement>('name');
     name.disabled = !o;
     name.value = o?.name ?? '';
-    $('stats').textContent = o ? `점 ${o.mesh.verts.length}개, 면 ${o.mesh.faces.length}개, 삼각형 ${o.mesh.faces.reduce((n, f) => n + f.v.length - 2, 0)}개` : '오브젝트를 고르면 값이 나타납니다.';
+    $('stats').textContent = o ? `점 ${o.mesh.verts.length}개, 면 ${o.mesh.faces.length}개, 삼각형 ${o.mesh.faces.reduce((n, f) => n + f.v.length - 2, 0)}개` : '';
 
     for (const b of $('palette').children as HTMLCollectionOf<HTMLElement>) b.ariaPressed = String(+b.dataset.color! === this.color);
     $<HTMLInputElement>('custom').value = hex(this.color);
-    $('paint-hint').textContent = !chosen ? '다음에 추가할 도형의 색입니다.' : editing ? '색을 누르면 선택한 면에 칠합니다.' : '색을 누르면 선택한 오브젝트 전체에 칠합니다.';
   }
 
   private listObjects(): void {

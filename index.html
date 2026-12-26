@@ -81,6 +81,7 @@
       <button data-cmd="top">위 <kbd>Num 7</kbd></button>
       <hr />
       <button data-cmd="all">전체 선택 <kbd>A</kbd></button>
+      <button data-cmd="settings">설정</button>
       <button popovertarget="help">조작법</button>
     </div>
     <div popover id="refine-menu" class="menu">
@@ -90,7 +91,6 @@
       <button data-cmd="subdivide"><svg class="i"><use href="#i-subdivide" /></svg>나누기 (면을 잘게)</button>
     </div>
     <div popover id="sym-menu" class="menu">
-      <p>켜 두면 편집할 때 거울 건너편도 똑같이 바뀝니다. 여러 축을 함께 켤 수 있습니다.</p>
       <div class="group" role="group" aria-label="대칭 축">
         <button data-cmd="sym-x">X 좌우</button>
         <button data-cmd="sym-y">Y 상하</button>
@@ -100,35 +100,48 @@
       <button data-cmd="symmetrize">모양을 대칭으로 맞추기</button>
       <button data-cmd="mirror-copy">건너편에 뒤집어 복제</button>
     </div>
+    <div popover id="settings">
+      <form>
+        <header><h2>설정</h2><button type="button" popovertarget="settings" popovertargetaction="hide">닫기</button></header>
+        <h3>화면</h3>
+        <div class="row" role="group" aria-label="배경색"><span>배경색</span>
+          <button type="button" data-bg="#4a746c" aria-label="배경 초록" title="초록"></button>
+          <button type="button" data-bg="#8fb8d6" aria-label="배경 하늘" title="하늘"></button>
+          <button type="button" data-bg="#cbb994" aria-label="배경 모래" title="모래"></button>
+          <button type="button" data-bg="#6f7478" aria-label="배경 회색" title="회색"></button>
+          <button type="button" data-bg="#1d2124" aria-label="배경 검정" title="검정"></button>
+          <button type="button" data-bg="#f2f4f2" aria-label="배경 흰색" title="흰색"></button>
+          <input type="color" name="bg" value="#4a746c" aria-label="배경색 직접 고르기" />
+        </div>
+        <label>메뉴 색 <select name="theme"><option value="light" selected>밝게</option><option value="dark">어둡게</option></select></label>
+        <label>방향 글자 <input type="checkbox" name="dirs" checked /></label>
+        <label>바닥 격자 <input type="checkbox" name="grid" checked /></label>
+        <label>가운데 축 선 <input type="checkbox" name="axes" checked /></label>
+        <label>점·선 굵기 <input type="range" name="marks" min="0.5" max="2" step="0.1" value="1" /></label>
+
+        <h3>조작</h3>
+        <label>화살표 크기 <input type="range" name="gizmo" min="0.5" max="1.8" step="0.1" value="1" /></label>
+        <label>시점 회전 속도 <input type="range" name="orbit" min="0.3" max="2" step="0.1" value="1" /></label>
+        <label class="touch">도구를 누르면 이름 보이기 <input type="checkbox" name="names" checked /></label>
+
+        <h3>눈금에 맞추기 간격</h3>
+        <label>이동 <select name="snapMove"><option value="0.05">0.05 m</option><option value="0.1">0.1 m</option><option value="0.25" selected>0.25 m</option><option value="0.5">0.5 m</option><option value="1">1 m</option></select></label>
+        <label>회전 <select name="snapTurn"><option value="5">5°</option><option value="15" selected>15°</option><option value="30">30°</option><option value="45">45°</option><option value="90">90°</option></select></label>
+        <button type="reset">모두 기본값으로</button>
+      </form>
+    </div>
     <div popover id="help">
       <h2>아이콘</h2>
       <ul id="legend"></ul>
       <h2>조작법</h2>
-      <dl class="touch">
-        <dt>한 손가락</dt><dd>톡 누르면 선택, 끌면 시점 회전</dd>
-        <dt>두 손가락</dt><dd>벌리면 확대, 함께 끌면 시점 이동</dd>
-        <dt>화살표</dt><dd>모델 위의 색 화살표를 끌면 그 방향으로 이동, 회전, 크기 조절</dd>
-        <dt>여러 개</dt><dd>켜면 누른 것이 선택에 더해지고, 다시 누르면 빠집니다</dd>
-        <dt>한 바퀴</dt><dd>선 하나를 고르고 누르면 같은 층으로 이어진 선을 모두 선택합니다. 점과 면도 됩니다</dd>
-        <dt>상자</dt><dd>켜면 한 손가락으로 끌어 상자 안을 한 번에 선택</dd>
-        <dt>숨기기</dt><dd>목록에서 눈을 누르면 오브젝트가 안 보이고 선택되지도 않습니다</dd>
-        <dt>모양 돌리기</dt><dd>방향을 잘못 잡고 만들었으면 속성에서 돌립니다. 회전값은 그대로이고 모양만 돌아갑니다. 바닥의 앞·뒤·왼쪽·오른쪽 글자를 보고 맞추세요</dd>
-        <dt>대칭</dt><dd>켜고 한쪽을 만지면 반대쪽도 똑같이 바뀝니다. X와 Y를 함께 켜면 네 곳이 바뀝니다</dd>
-        <dt>눈금</dt><dd>보기 메뉴에서 켜면 0.25 m, 15°, 0.1배 단위로 딱딱 맞춰 움직임</dd>
-      </dl>
-      <h2>모양 다듬기 (편집)</h2>
       <dl>
-        <dt>잇기</dt><dd>다듬기 메뉴. 점 둘을 고르면 사이에 선을, 셋 이상이면 면을 만듭니다. 구멍은 둘레의 선 하나만 고르면 메워집니다</dd>
+        <dt class="touch">두 손가락</dt><dd class="touch">벌리면 확대, 함께 끌면 시점 이동</dd>
+        <dt>한 바퀴</dt><dd>선 하나를 고르고 누르면 같은 층으로 이어진 선을 모두 선택합니다. 점과 면도 됩니다</dd>
+        <dt>잇기</dt><dd>점 둘은 사이에 선을, 셋 이상은 면을 만듭니다. 구멍은 둘레의 선 하나만 고르면 메워집니다</dd>
         <dt>중간 잇기</dt><dd>가운데가 잘려 나갔으면 양쪽 둘레에서 선을 하나씩 고르고 한 바퀴, 잇기를 차례로 누릅니다</dd>
-        <dt>선택 해제</dt><dd>왼쪽 위 선택 표시 옆의 ✕를 누릅니다</dd>
-        <dt>베벨</dt><dd>다듬기 메뉴. 고른 모서리를 비스듬히 깎습니다. 끌어서 폭을 정하고 확정합니다. 점을 고르면 꼭짓점을, 면을 고르면 그 둘레를 깎습니다</dd>
-        <dt>병합</dt><dd>다듬기 메뉴. 고른 점들을 가운데 한 점으로 모읍니다</dd>
-        <dt>나누기</dt><dd>고른 면을 잘게 나눕니다. 고르지 않으면 전체를 나눕니다</dd>
+        <dt>베벨</dt><dd>점을 고르면 꼭짓점을, 면을 고르면 그 둘레를 깎습니다</dd>
         <dt>삭제</dt><dd>점이나 선을 지우면 주변이 이어져 면으로 메워집니다. 구멍을 내려면 면을 골라 지우세요</dd>
-        <dt>끌기</dt><dd>브러시. 모델을 잡아끌면 원 안의 점들이 부드럽게 따라옵니다</dd>
-        <dt>부드럽게</dt><dd>브러시. 문지른 곳이 완만해집니다</dd>
-        <dt>선 넣기</dt><dd>브러시. 선 가까이를 누른 채 끌어 자리를 잡고 떼면, 모델을 한 바퀴 도는 선이 생깁니다</dd>
-        <dt class="touch">빈 곳</dt><dd class="touch">브러시를 쓸 때도 모델이 없는 곳을 끌면 시점이 돌아갑니다</dd>
+        <dt>선 넣기</dt><dd>선 가까이를 누른 채 끌어 자리를 잡고 떼면, 모델을 한 바퀴 도는 선이 생깁니다</dd>
       </dl>
       <dl class="keys">
         <dt>시점</dt><dd>휠 버튼 또는 오른쪽 버튼 드래그로 회전, Shift를 함께 누르면 이동, 휠로 확대</dd>
@@ -197,7 +210,6 @@
           <button data-cmd="spin-x">X 앞뒤로</button>
           <button data-cmd="spin-y">Y 옆으로</button>
           <button data-cmd="spin-z">Z 기울이기</button>
-          <p class="hint">위의 회전값은 그대로 두고 모양만 돌립니다. 반대로 돌리려면 -90처럼 적습니다.</p>
         </div>
         <p id="stats"></p>
       </section>
@@ -205,7 +217,6 @@
         <h2>색</h2>
         <div id="palette"></div>
         <label class="custom">직접 고르기 <input id="custom" type="color" /></label>
-        <p class="hint" id="paint-hint"></p>
       </section>
     </aside>
 

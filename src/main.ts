@@ -1,5 +1,5 @@
 /** 시작점: 화면·패널·입력을 묶고 명령을 실행한다 */
-import { Matrix3, TOUCH, Vector2, Vector3 } from 'three';
+import { Matrix3, MathUtils, TOUCH, Vector2, Vector3 } from 'three';
 import { bevel } from './core/bevel';
 import { subdivideFaces } from './core/cut';
 import { removeElems } from './core/dissolve';
@@ -16,6 +16,7 @@ import { exportAs, IMPORT_TYPES, importFiles, type ExportFormat } from './io/for
 import { fromProject, toProject } from './io/project';
 import { inClaude, saveFiles } from './io/save';
 import { $, icon, Panels } from './ui/panels';
+import { initSettings } from './ui/settings';
 import { Brush, type Tool } from './view/brush';
 import { Modal, SNAP } from './view/modal';
 import { View } from './view/view';
@@ -47,7 +48,7 @@ const fail = (what: string, e: unknown): void => {
 };
 
 const touchFirst = matchMedia('(pointer: coarse)').matches;
-const HINTS: Record<Tool, string> = { grab: '모델을 잡아끄세요', smooth: '울퉁불퉁한 곳을 문지르세요', cut: '선 가까이를 누른 채 끌고, 떼면 선이 들어갑니다' };
+const HINTS: Record<Tool, string> = { grab: '', smooth: '', cut: '선 가까이를 누른 채 끌고, 떼면 선이 들어갑니다' };
 function showStatus(): void {
   const s = store.state;
   $('status').classList.toggle('live', modalText !== null);
@@ -240,7 +241,6 @@ function toggleSym(axis: Axis): void {
   if (!on) return;
   const o = store.editing ?? store.active;
   if (o && !isSymmetric(o.mesh, axis)) toast('모양이 대칭이 아니라서 짝이 있는 부분만 함께 바뀝니다. 대칭 메뉴에서 모양을 맞출 수 있습니다.');
-  else if (store.state.edit === null) toast('대칭을 켰습니다. 편집에서 한쪽을 만지면 반대쪽도 바뀝니다.');
 }
 
 /** 메뉴의 맞추기와 복제가 쓸 축. 켠 것이 없으면 좌우 */
@@ -393,6 +393,7 @@ const COMMANDS: Record<string, () => void> = {
     setSnap(panels.snap);
     panels.sync();
   },
+  settings: () => $('settings').showPopover(),
   all: () => selectAll(true),
   none: () => selectAll(false),
   'sym-x': () => toggleSym(0),
@@ -430,7 +431,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-cmd]'))
   b.addEventListener('click', () => {
     // 대칭 축은 여럿 고를 수 있어서 메뉴를 열어 둔다
     if (!b.matches('[data-cmd^=sym-]')) b.closest<HTMLElement>('[popover]')?.hidePopover();
-    if (touchFirst && b.matches('nav :has(svg)')) toast(b.ariaLabel!, false, 1000); // 손가락에는 툴팁이 없어서 그림의 이름을 잠깐 보여 준다
+    if (touchFirst && settings.on('names') && b.matches('nav :has(svg)')) toast(b.ariaLabel!, false, 1000); // 손가락에는 툴팁이 없어서 그림의 이름을 잠깐 보여 준다
     COMMANDS[b.dataset.cmd!]();
   });
 for (const [id, p] of Object.entries(PRIMITIVES)) {
@@ -451,7 +452,8 @@ for (const b of document.querySelectorAll('header button:has(svg), nav button:ha
 for (const pop of document.querySelectorAll<HTMLElement>('[popover]')) {
   pop.addEventListener('beforetoggle', () => {
     // 여는 버튼은 화면 너비에 따라 다르다. 보이는 것에 붙인다
-    const r = [...document.querySelectorAll(`[popovertarget=${pop.id}]`)].map((b) => b.getBoundingClientRect()).find((q) => q.width)!;
+    const r = [...document.querySelectorAll(`[popovertarget=${pop.id}]`)].map((b) => b.getBoundingClientRect()).find((q) => q.width);
+    if (!r) return; // 설정은 명령으로 열고 자리도 정해져 있다
     const above = r.top > innerHeight / 2;
     Object.assign(pop.style, { top: above ? 'auto' : `${r.bottom + 6}px`, bottom: above ? `${innerHeight - r.top + 6}px` : 'auto', left: `${Math.max(8, r.left)}px` });
   });
@@ -618,6 +620,19 @@ canvas.addEventListener('pointerup', (e) => {
   const one = <T>(x: T | null): T[] => (x === null ? [] : [x]);
   if (o) store.select({ elems: merge(store.state.elems, boxed ? view.boxElems(o, r) : one(view.pickElem(o, p.x, p.y, e.pointerType !== 'mouse'))) });
   else store.select({ sel: merge(store.state.sel, boxed ? view.boxObjects(r) : one(view.pickObject(p.x, p.y))) });
+});
+
+// ── 설정 ──────────────────────────────────────────────────
+
+const settings = initSettings($('settings').querySelector('form')!, (s) => {
+  document.documentElement.dataset.theme = s.text('theme');
+  document.querySelector('meta[name=theme-color]')!.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--card'));
+  view.setLook({ bg: s.text('bg'), grid: s.on('grid'), axes: s.on('axes'), dirs: s.on('dirs'), marks: s.num('marks') });
+  view.gizmo.setSize(s.num('gizmo') * (touchFirst ? 1.15 : 0.8));
+  view.orbit.rotateSpeed = s.num('orbit');
+  Object.assign(SNAP, { move: s.num('snapMove'), turn: MathUtils.degToRad(s.num('snapTurn')) });
+  setSnap(panels.snap);
+  view.sync(store.state, store.sym);
 });
 
 // ── 시작 ──────────────────────────────────────────────────
