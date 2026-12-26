@@ -70,12 +70,21 @@ function queueSave(): void {
   clearTimeout(saveTimer);
   if (autosave) saveTimer = window.setTimeout(saveNow, 500);
 }
-function saveNow(): void {
+let saving = Promise.resolve(true);
+/** 저장했으면 true */
+function saveNow(): Promise<boolean> {
   clearTimeout(saveTimer);
   saveTimer = 0;
-  saveAuto(toProject(store.state.objects)).catch((e) => fail('자동 저장을 못 했습니다. 프로젝트 저장으로 파일에 남겨 주세요', e));
+  return (saving = saveAuto(toProject(store.state.objects)).then(
+    () => true,
+    (e) => (fail('자동 저장을 못 했습니다. 프로젝트 저장으로 파일에 남겨 주세요', e), false),
+  ));
 }
-addEventListener('visibilitychange', () => document.hidden && saveTimer && saveNow());
+/** 새로 열어도 되게 남은 저장을 마친다. 바꾼 것이 없으면 쓰지 않는다: 뒤에 남은 창이 다른 창의 새 작업을 덮으면 안 된다 */
+const settle = async (): Promise<boolean> => autosave && (saveTimer ? saveNow() : saving);
+addEventListener('visibilitychange', () => {
+  if (document.hidden && saveTimer) void saveNow();
+});
 
 store.onChange((saved) => {
   if (saved) queueSave();
@@ -394,6 +403,7 @@ const COMMANDS: Record<string, () => void> = {
     panels.sync();
   },
   settings: () => $('settings').showPopover(),
+  update: () => void checkUpdate(),
   all: () => selectAll(true),
   none: () => selectAll(false),
   'sym-x': () => toggleSym(0),
@@ -635,11 +645,68 @@ const settings = initSettings($('settings').querySelector('form')!, (s) => {
   view.sync(store.state, store.sym);
 });
 
+// ── 앱 설치와 업데이트 (PWA) ────────────────────────────────
+
+let app: ServiceWorkerRegistration | null = null;
+/** 아직 아무것도 만지지 않았으면 묻지 않고 새 버전으로 바꾼다. 만진 뒤에는 실행 취소 기록이 사라지므로 버튼으로 묻는다 */
+let agreed = true;
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => (agreed = false), { once: true, capture: true });
+
+async function useUpdate(): Promise<void> {
+  if (!app?.waiting) return;
+  // 저장하지 못했으면 바꾸지 않는다. 새로 열면 작업이 사라진다
+  if (await settle()) app.waiting?.postMessage('skip');
+}
+
+async function checkUpdate(): Promise<void> {
+  if (!app) return;
+  toast('확인하고 있습니다.');
+  try {
+    await app.update();
+  } catch {
+    return toast('확인하지 못했습니다. 인터넷 연결을 확인해 주세요.');
+  }
+  agreed = app.installing !== null; // 지금 받고 있는 것까지만 묻지 않고 바꾼다
+  if (app.waiting) void useUpdate();
+  else toast(app.installing ? '새 버전을 받고 있습니다. 곧 바뀝니다.' : '최신 버전입니다.');
+}
+
+async function initApp(): Promise<void> {
+  // claude.ai 페이지 안에서는 서비스 워커를 쓸 수 없다
+  if (!import.meta.env.PROD || inClaude || !('serviceWorker' in navigator)) return;
+  const sw = navigator.serviceWorker;
+  let had = sw.controller !== null;
+  sw.addEventListener('controllerchange', async () => {
+    // 처음 설치될 때는 이미 새것이다. 다른 창에서 바꿨을 때도 여기로 온다
+    if (had && (await settle())) location.reload();
+    had = true;
+  });
+  app = await sw.register('./sw.js');
+  document.querySelector<HTMLElement>('[data-cmd=update]')!.hidden = false;
+  const offer = (): void => {
+    if (document.hidden || !app!.waiting || !sw.controller) return; // 뒤에 남은 창이 쓰고 있는 창을 새로 열지 않게 한다
+    if (agreed) void useUpdate();
+    else $('update').hidden = false;
+  };
+  const watch = (): void => app!.installing?.addEventListener('statechange', offer);
+  $('update').onclick = () => void useUpdate();
+  app.addEventListener('updatefound', watch);
+  watch();
+  offer();
+  // 꺼지지 않고 뒤에 남아 있던 앱은 다시 열려도 새로 읽지 않으므로 돌아올 때마다 확인한다
+  addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    offer();
+    app!.update().catch(() => {}); // 인터넷이 없으면 다음에 한다
+  });
+}
+
 // ── 시작 ──────────────────────────────────────────────────
 
 const starter = (): Obj[] => [{ id: 1, name: PRIMITIVES.cube.name, pos: [0, 0.5, 0], rot: [0, 0, 0], scale: [1, 1, 1], mesh: PRIMITIVES.cube.make(0, panels.color) }];
 view.orbit.target.set(0, 0.5, 0);
 view.orbit.update();
+void initApp().catch(console.error); // 저장본을 읽다 멈춰도 새 버전은 받을 수 있게 먼저 한다
 try {
   const text = await loadAuto();
   store.reset(text ? fromProject(text) : starter());
@@ -649,7 +716,5 @@ try {
   fail('자동 저장본을 읽지 못했습니다. 이번 작업은 프로젝트 저장으로 남겨 주세요', e);
 }
 
-// 앱으로 설치해 쓰기 (PWA). claude.ai 페이지 안에서는 서비스 워커를 쓸 수 없다
-if (import.meta.env.PROD && !inClaude && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);
 // 저장 공간이 모자랄 때 브라우저가 자동 저장본을 먼저 지우지 않게 부탁한다
 if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.();

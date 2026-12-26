@@ -127,6 +127,7 @@
         <h3>눈금에 맞추기 간격</h3>
         <label>이동 <select name="snapMove"><option value="0.05">0.05 m</option><option value="0.1">0.1 m</option><option value="0.25" selected>0.25 m</option><option value="0.5">0.5 m</option><option value="1">1 m</option></select></label>
         <label>회전 <select name="snapTurn"><option value="5">5°</option><option value="15" selected>15°</option><option value="30">30°</option><option value="45">45°</option><option value="90">90°</option></select></label>
+        <button type="button" data-cmd="update" hidden>업데이트 확인</button>
         <button type="reset">모두 기본값으로</button>
       </form>
     </div>
@@ -193,6 +194,7 @@
         <div class="group"><button id="sym" popovertarget="sym-menu">대칭<b></b></button></div>
       </div>
       <p id="empty" hidden>비어 있습니다. 추가에서 도형을 놓거나, 파일에서 모델을 불러오세요.</p>
+      <button id="update" hidden>새 버전으로 바꾸기</button>
       <p id="toast" role="status"></p>
     </main>
 
