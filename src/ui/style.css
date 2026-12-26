@@ -140,16 +140,21 @@ footer {
   grid-area: view;
   place-self: start;
   z-index: 1;
-  margin: 10px;
-  padding: 3px 10px;
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 8px;
+  padding: 0 10px;
   border-radius: 6px;
   background: var(--card);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
-footer:empty { display: none; }
-footer.live { background: var(--pick); font-weight: 600; }
+footer button { display: grid; place-items: center; min-width: 38px; min-height: 36px; margin-right: -10px; padding: 0; pointer-events: auto; }
+footer .i { width: 18px; height: 18px; }
+footer:has(#status:empty), footer:has(.live) button { display: none; }
+footer:has(.live) { background: var(--pick); font-weight: 600; }
 
 aside { grid-area: sheet; display: none; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 body[data-sheet] aside { display: block; }
@@ -239,8 +244,9 @@ body[data-sheet='list'] section[data-sheet='list'], body[data-sheet='props'] sec
   #tabs { display: none; }
   .wide { display: grid; }
   footer { grid-area: status; place-self: stretch; display: flex; align-items: center; margin: 0; padding: 0 14px; border-top: 1px solid var(--line); border-radius: 0; font-size: 13px; color: var(--soft); white-space: nowrap; overflow: hidden; }
-  footer:empty { display: flex; }
-  footer.live { color: var(--ink); }
+  footer:has(#status:empty) { display: flex; }
+  footer button { min-height: 28px; margin: 0; }
+  footer:has(.live) { color: var(--ink); }
 }
 /* 마우스로 쓰는 넓은 화면은 조금 더 촘촘하게 */
 @media (min-width: 1024px) and (hover: hover) {

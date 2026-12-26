@@ -117,6 +117,7 @@ export class Panels {
     disable('undo', !this.store.canUndo);
     disable('redo', !this.store.canRedo);
     const chosen = editing ? s.elems.size : s.sel.size;
+    document.querySelector<HTMLElement>('[data-cmd=none]')!.hidden = !chosen || brushing;
     disable('extrude', !editing || !chosen);
     disable('duplicate', editing || !chosen);
     disable('loop', !editing || !chosen);

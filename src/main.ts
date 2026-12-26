@@ -4,6 +4,7 @@ import { bevel } from './core/bevel';
 import { subdivideFaces } from './core/cut';
 import { removeElems } from './core/dissolve';
 import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh, type V3 } from './core/mesh';
+import { join } from './core/join';
 import { selectLoops } from './core/loop';
 import { mergeVerts } from './core/merge';
 import { isSymmetric, lead, mirrorObj, pairExtruded, symmetrize, twins, type Axes, type Axis } from './core/mirror';
@@ -171,6 +172,16 @@ function merge(): void {
   const { mesh, at } = mergeVerts(o.mesh, picked, store.sym);
   if (!mesh.faces.length) return toast('모두 한 점으로 모으면 모양이 사라집니다. 일부만 고르세요.');
   store.commit({ objects: replaceObj(s.objects, o.id, { mesh }), mode: 'vert', elems: new Set(at < 0 ? [] : [String(at)]) });
+}
+
+function joinPicked(): void {
+  const s = store.state;
+  const o = store.editing;
+  if (!o) return;
+  if (s.mode === 'face' || !s.elems.size) return toast('점이나 선으로 바꿔서 이을 것을 고르세요. 구멍은 둘레의 선 하나만 고르면 메워집니다.');
+  const mesh = join(o.mesh, s.mode, s.elems, store.sym);
+  if (!mesh) return toast(s.elems.size === 1 ? '구멍 둘레의 선 하나, 또는 점을 둘 이상 고르세요.' : '여기는 이을 수 없습니다. 같은 면이나 같은 구멍에 있는 점, 또는 뚫린 곳의 선을 고르세요.');
+  store.commit({ objects: replaceObj(s.objects, o.id, { mesh }) });
 }
 
 function pickLoop(): void {
@@ -376,6 +387,7 @@ const COMMANDS: Record<string, () => void> = {
     panels.sync();
   },
   all: () => selectAll(true),
+  none: () => selectAll(false),
   'sym-x': () => toggleSym(0),
   'sym-y': () => toggleSym(1),
   'sym-z': () => toggleSym(2),
@@ -388,6 +400,7 @@ const COMMANDS: Record<string, () => void> = {
   subdivide,
   bevel: bevelPicked,
   merge,
+  join: joinPicked,
   loop: pickLoop,
   extrude,
   duplicate,
@@ -467,7 +480,7 @@ const KEYS: Record<string, () => void> = {
   Numpad1: COMMANDS.front, Numpad3: COMMANDS.right, Numpad7: COMMANDS.top,
   KeyG: () => modal.start('move'), KeyR: () => modal.start('turn'), KeyS: () => modal.start('scale'),
   KeyE: extrude, KeyX: remove, Delete: remove, KeyF: COMMANDS.frame, KeyA: () => selectAll(true),
-  KeyM: merge, KeyL: pickLoop, 'Ctrl+KeyB': bevelPicked, 'Shift+KeyD': duplicate, 'Alt+KeyA': () => selectAll(false), 'Alt+KeyZ': COMMANDS.xray,
+  KeyM: merge, KeyJ: joinPicked, KeyL: pickLoop, 'Ctrl+KeyB': bevelPicked, 'Shift+KeyD': duplicate, 'Alt+KeyA': () => selectAll(false), 'Alt+KeyZ': COMMANDS.xray,
   'Ctrl+KeyZ': COMMANDS.undo, 'Ctrl+Shift+KeyZ': COMMANDS.redo, 'Ctrl+KeyY': COMMANDS.redo,
   'Ctrl+KeyS': COMMANDS.save, 'Ctrl+KeyO': COMMANDS.open,
 };

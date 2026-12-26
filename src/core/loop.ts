@@ -32,6 +32,10 @@ export function selectLoops(m: Mesh, mode: ElemMode, sel: Elems): Set<string> {
   /** a→b 로 와서 이어지는 다음 점. 갈림길이라 정할 수 없으면 undefined */
   const next = (a: number, b: number): number | undefined => {
     const rest = [...near.get(b)!].filter((c) => c !== a);
+    // 뚫린 곳의 둘레는 기울어졌거나 꺾여도 둘레를 따라 돈다
+    const open = (p: number, q: number): boolean => facesOf.get(edgeKey(p, q))!.length === 1;
+    const rim = open(a, b) ? rest.filter((c) => open(b, c)) : [];
+    if (rim.length === 1) return rim[0];
     const quads = [...near.get(b)!].every((c) => facesOf.get(edgeKey(b, c))!.every((f) => m.faces[f].v.length > 3));
     if (rest.length === 3 && quads) {
       // 사각형 넷이 만나면 같은 면을 나누지 않는 맞은편으로 곧장 간다

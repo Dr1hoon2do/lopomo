@@ -28,6 +28,8 @@
       <symbol id="i-loop" viewBox="0 0 24 24"><path d="M5 5.5C5 4.1 8.1 3 12 3s7 1.1 7 2.5S15.9 8 12 8 5 6.9 5 5.5zM5 5.5v13C5 19.9 8.1 21 12 21s7-1.1 7-2.5v-13" stroke-width="1.3" /><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" stroke-width="3.5" /></symbol>
       <symbol id="i-extrude" viewBox="0 0 24 24"><path d="M4 14h16v6H4zM12 14V3M8 7l4-4 4 4" /></symbol>
       <symbol id="i-refine" viewBox="0 0 24 24"><path d="M10 4h10v16H4V10z" /><path d="M4 10l6-6" stroke-width="3.5" /></symbol>
+      <symbol id="i-join" viewBox="0 0 24 24"><path d="M7 17 17 7" /><circle cx="5.5" cy="18.5" r="2.8" fill="currentColor" stroke="none" /><circle cx="18.5" cy="5.5" r="2.8" fill="currentColor" stroke="none" /></symbol>
+      <symbol id="i-none" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
       <symbol id="i-merge" viewBox="0 0 24 24"><path d="M4 4l5 5M9 5.5V9H5.5M20 4l-5 5M15 5.5V9h3.5M4 20l5-5M5.5 15H9v3.5M20 20l-5-5M18.5 15H15v3.5" /><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" /></symbol>
       <symbol id="i-subdivide" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM12 4v16M4 12h16" /></symbol>
       <symbol id="i-duplicate" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM15 9V4H4v11h5" /></symbol>
@@ -82,6 +84,7 @@
       <button popovertarget="help">조작법</button>
     </div>
     <div popover id="refine-menu" class="menu">
+      <button data-cmd="join"><svg class="i"><use href="#i-join" /></svg>잇기 (선·면 만들기) <kbd>J</kbd></button>
       <button data-cmd="bevel"><svg class="i"><use href="#i-refine" /></svg>베벨 (모서리 깎기) <kbd>Ctrl B</kbd></button>
       <button data-cmd="merge"><svg class="i"><use href="#i-merge" /></svg>병합 (한 점으로 모으기) <kbd>M</kbd></button>
       <button data-cmd="subdivide"><svg class="i"><use href="#i-subdivide" /></svg>나누기 (면을 잘게)</button>
@@ -114,6 +117,9 @@
       </dl>
       <h2>모양 다듬기 (편집)</h2>
       <dl>
+        <dt>잇기</dt><dd>다듬기 메뉴. 점 둘을 고르면 사이에 선을, 셋 이상이면 면을 만듭니다. 구멍은 둘레의 선 하나만 고르면 메워집니다</dd>
+        <dt>중간 잇기</dt><dd>가운데가 잘려 나갔으면 양쪽 둘레에서 선을 하나씩 고르고 한 바퀴, 잇기를 차례로 누릅니다</dd>
+        <dt>선택 해제</dt><dd>왼쪽 위 선택 표시 옆의 ✕를 누릅니다</dd>
         <dt>베벨</dt><dd>다듬기 메뉴. 고른 모서리를 비스듬히 깎습니다. 끌어서 폭을 정하고 확정합니다. 점을 고르면 꼭짓점을, 면을 고르면 그 둘레를 깎습니다</dd>
         <dt>병합</dt><dd>다듬기 메뉴. 고른 점들을 가운데 한 점으로 모읍니다</dd>
         <dt>나누기</dt><dd>고른 면을 잘게 나눕니다. 고르지 않으면 전체를 나눕니다</dd>
@@ -129,6 +135,7 @@
         <dt><kbd>Tab</kbd></dt><dd>오브젝트와 편집 전환</dd>
         <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>점, 선, 면 선택. <kbd>4</kbd>는 브러시</dd>
         <dt><kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd></dt><dd>이동, 회전, 크기. 이어서 <kbd>X</kbd> <kbd>Y</kbd> <kbd>Z</kbd>로 축 고정, 숫자로 정확한 값, Ctrl로 눈금 맞춤. 클릭하면 확정, Esc는 취소</dd>
+        <dt><kbd>J</kbd></dt><dd>잇기 (편집 모드)</dd>
         <dt><kbd>L</kbd></dt><dd>한 바퀴 선택 (편집 모드)</dd>
         <dt><kbd>E</kbd></dt><dd>돌출 (편집 모드)</dd>
         <dt><kbd>Shift D</kbd></dt><dd>오브젝트 복제</dd>
@@ -201,7 +208,10 @@
       <button data-tab="list" aria-controls="sheet">목록</button>
     </div>
 
-    <footer id="status"></footer>
+    <footer>
+      <span id="status"></span>
+      <button data-cmd="none" title="선택 해제 (Alt+A)" aria-label="선택 해제"><svg class="i"><use href="#i-none" /></svg></button>
+    </footer>
     <div id="shield" hidden></div>
     <div id="modal-bar" role="group" aria-label="움직이기" hidden>
       <button data-modal="Escape">취소</button>
