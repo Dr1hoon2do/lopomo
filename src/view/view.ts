@@ -21,6 +21,20 @@ interface Part {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
   triFace: number[];
 }
+/** 바닥에 적는 방향. [글자, 색, 축, 부호] */
+const SIDES = [['앞', '#ffc93c', 2, 1], ['뒤', '#d5e4df', 2, -1], ['오른쪽', '#d5e4df', 0, 1], ['왼쪽', '#d5e4df', 0, -1]] as const;
+
+function label(text: string, color: string): THREE.Sprite {
+  const c = Object.assign(document.createElement('canvas'), { width: 256, height: 96 });
+  const g = c.getContext('2d')!;
+  Object.assign(g, { font: '700 64px sans-serif', textAlign: 'center', textBaseline: 'middle', fillStyle: color });
+  g.fillText(text, 128, 50);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }));
+  s.scale.set(0.8, 0.3, 1);
+  return s;
+}
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
 
 export class View {
@@ -39,6 +53,7 @@ export class View {
   /** 덧그리는 재질. 버렸다 다시 만들면 끄는 동안 매번 셰이더를 컴파일해서 느려진다 */
   private readonly paints = new Map<string, THREE.Material>();
   private readonly ray = new THREE.Raycaster();
+  private readonly sides = SIDES.map(([text, color]) => label(text, color));
   private queued = false;
   private state!: State;
 
@@ -63,6 +78,7 @@ export class View {
       lines(0x8fc7ff, line(0, false)),
       this.overlay,
       this.pivot,
+      ...this.sides,
     );
 
     this.camera.position.set(3.2, 2.6, 4.2);
@@ -104,9 +120,20 @@ export class View {
         this.parts.delete(id);
       }
     for (const o of s.objects) if (!o.hidden) this.syncPart(o);
+    this.placeSides();
     this.drawOverlay(s, sym);
     if (!this.gizmo.dragging) this.placeGizmo(s);
     this.render();
+  }
+
+  /** 방향 글자를 모델에 가리지 않게 바깥으로 민다 */
+  private placeSides(): void {
+    const box = new THREE.Box3();
+    for (const p of this.parts.values()) box.expandByObject(p.mesh);
+    for (const [i, [, , axis, sign]] of SIDES.entries()) {
+      const reach = Math.max(0.5, (sign > 0 ? box.max : box.min).getComponent(axis) * sign); // 비었으면 -Infinity 라 0.5 가 된다
+      this.sides[i].position.set(0, 0, 0).setComponent(axis, sign * (reach + 0.6));
+    }
   }
 
   private syncPart(o: Obj): void {

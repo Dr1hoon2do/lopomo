@@ -100,6 +100,7 @@ export class Panels {
     $('sym').ariaPressed = String(sym.length > 0);
     for (const i of [0, 1, 2] as const) press(`sym-${'xyz'[i]}`, sym.includes(i));
     disable('symmetrize', !o);
+    for (const c of 'xyz') disable(`spin-${c}`, !o);
     disable('mirror-copy', editing || !s.sel.size);
     const brushing = this.brush.active;
     document.body.classList.toggle('brushing', brushing);

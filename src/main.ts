@@ -10,7 +10,7 @@ import { mergeVerts } from './core/merge';
 import { isSymmetric, lead, mirrorObj, pairExtruded, symmetrize, twins, type Axes, type Axis } from './core/mirror';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
-import { applyDelta, objMatrix } from './core/transform';
+import { applyDelta, objMatrix, spin } from './core/transform';
 import { loadAuto, saveAuto } from './io/autosave';
 import { exportAs, IMPORT_TYPES, importFiles, type ExportFormat } from './io/formats';
 import { fromProject, toProject } from './io/project';
@@ -272,6 +272,13 @@ function mirrorCopy(): void {
   store.commit({ objects: [...s.objects, ...copies], sel: new Set(copies.map((o) => o.id)) });
 }
 
+function spinShape(axis: Axis): void {
+  const s = store.state;
+  const degrees = $<HTMLInputElement>('spin-deg').valueAsNumber;
+  if (!Number.isFinite(degrees)) return toast('돌릴 각도를 숫자로 적어 주세요.');
+  if (s.sel.size) store.commit({ objects: s.objects.map((o) => (s.sel.has(o.id) ? spin(o, axis, degrees) : o)) });
+}
+
 function remove(): void {
   const s = store.state;
   const o = store.editing;
@@ -391,6 +398,9 @@ const COMMANDS: Record<string, () => void> = {
   'sym-x': () => toggleSym(0),
   'sym-y': () => toggleSym(1),
   'sym-z': () => toggleSym(2),
+  'spin-x': () => spinShape(0),
+  'spin-y': () => spinShape(1),
+  'spin-z': () => spinShape(2),
   symmetrize: makeSymmetric,
   'mirror-copy': mirrorCopy,
   brush: toggleBrush,

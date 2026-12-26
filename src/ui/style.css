@@ -168,6 +168,10 @@ body[data-sheet='list'] section[data-sheet='list'], body[data-sheet='props'] sec
 .name { display: grid; grid-template-columns: 38px 1fr; align-items: center; gap: 6px; }
 #numbers { display: grid; grid-template-columns: 38px repeat(3, 1fr); align-items: center; gap: 6px; margin-top: 6px; }
 #numbers b { font-size: 13px; text-align: center; }
+#spin { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+#spin label, #spin p { grid-column: 1 / -1; margin: 0; }
+#spin input { width: 76px; margin-left: 6px; }
+#spin button { padding: 0 4px; background: var(--well); }
 #stats, .hint { margin: 10px 0 0; font-size: 13px; color: var(--soft); }
 #palette { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
 #palette button { min-height: 40px; padding: 0; border-radius: 5px; background: var(--c); }

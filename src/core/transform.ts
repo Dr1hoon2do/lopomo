@@ -1,7 +1,7 @@
 /** 선택한 것을 옮기고 돌리고 키운다. 기즈모와 G/R/S 가 같은 함수를 쓴다 */
-import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { elemVerts, type V3 } from './mesh';
-import { moveVerts, type Axes } from './mirror';
+import { moveVerts, type Axes, type Axis } from './mirror';
 import { replaceObj, type Obj, type State } from './store';
 
 export interface Delta {
@@ -11,6 +11,16 @@ export interface Delta {
 }
 
 export const objMatrix = (o: Obj): Matrix4 => new Matrix4().compose(new Vector3(...o.pos), new Quaternion().setFromEuler(new Euler(...o.rot)), new Vector3(...o.scale));
+
+/** 위치·회전·크기 값은 그대로 두고 모양만 원점 둘레로 돌린다. 축은 월드 기준 */
+export function spin(o: Obj, axis: Axis, degrees: number): Obj {
+  const mat = objMatrix({ ...o, pos: [0, 0, 0] });
+  const turn = new Matrix4().makeRotationAxis(new Vector3().setComponent(axis, 1), MathUtils.degToRad(degrees));
+  const all = mat.clone().invert().multiply(turn).multiply(mat);
+  // 90도씩 돌릴 때 끝자리 오차가 쌓이지 않게 반올림한다
+  const verts = o.mesh.verts.map((v) => new Vector3(...v).applyMatrix4(all).toArray().map((n) => Math.round(n * 1e9) / 1e9) as V3);
+  return { ...o, mesh: { ...o.mesh, verts } };
+}
 
 const editTarget = (s: State): Obj | undefined => s.objects.find((o) => o.id === s.edit);
 

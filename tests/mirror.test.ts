@@ -6,7 +6,7 @@ import { allElems, edgeVerts, extrudeFaces, faceNormal, meshEdges, type Mesh, ty
 import { isSymmetric, mirrorObj, pairExtruded, pairsOf, symmetrize, twins, type Axes, type Axis } from '../src/core/mirror';
 import { PRIMITIVES } from '../src/core/primitives';
 import type { Obj, State } from '../src/core/store';
-import { applyDelta, objMatrix, pivotOf } from '../src/core/transform';
+import { applyDelta, objMatrix, pivotOf, spin } from '../src/core/transform';
 import { isClosed, volume } from './helpers';
 
 const cube = (): Mesh => PRIMITIVES.cube.make(0, 0);
@@ -119,6 +119,21 @@ describe('대칭', () => {
     const off = cube();
     off.verts.forEach((v) => { v[0] += 0.2; v[1] += 0.1; });
     both(([0, 1] as Axis[]).reduce(symmetrize, off));
+  });
+
+  it('모양만 돌리면 회전값은 그대로이고 월드에서 정확히 돈다', () => {
+    const o = state(PRIMITIVES.cone.make(5, 0), [], 'face', { pos: [2, 1, -1], rot: [0.5, -1.2, 0.3], scale: [1, 2, 0.5] }).objects[0];
+    for (const axis of [0, 1, 2] as Axis[]) {
+      const r = spin(o, axis, 30);
+      expect([r.pos, r.rot, r.scale]).toEqual([o.pos, o.rot, o.scale]);
+      const at = new Vector3(...o.pos);
+      o.mesh.verts.forEach((v, i) => {
+        const want = new Vector3(...v).applyMatrix4(objMatrix(o)).sub(at).applyAxisAngle(new Vector3().setComponent(axis, 1), Math.PI / 6).add(at);
+        expect(new Vector3(...r.mesh.verts[i]).applyMatrix4(objMatrix(r)).distanceTo(want)).toBeLessThan(1e-6);
+      });
+    }
+    const plain = state(cube(), []).objects[0];
+    expect([1, 2, 3, 4].reduce((x) => spin(x, 1, 90), plain).mesh.verts).toEqual(plain.mesh.verts);
   });
 
   it('건너편에 뒤집어 놓은 오브젝트는 월드에서 정확히 거울상이다', () => {

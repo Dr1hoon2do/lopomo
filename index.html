@@ -112,6 +112,7 @@
         <dt>한 바퀴</dt><dd>선 하나를 고르고 누르면 같은 층으로 이어진 선을 모두 선택합니다. 점과 면도 됩니다</dd>
         <dt>상자</dt><dd>켜면 한 손가락으로 끌어 상자 안을 한 번에 선택</dd>
         <dt>숨기기</dt><dd>목록에서 눈을 누르면 오브젝트가 안 보이고 선택되지도 않습니다</dd>
+        <dt>모양 돌리기</dt><dd>방향을 잘못 잡고 만들었으면 속성에서 돌립니다. 회전값은 그대로이고 모양만 돌아갑니다. 바닥의 앞·뒤·왼쪽·오른쪽 글자를 보고 맞추세요</dd>
         <dt>대칭</dt><dd>켜고 한쪽을 만지면 반대쪽도 똑같이 바뀝니다. X와 Y를 함께 켜면 네 곳이 바뀝니다</dd>
         <dt>눈금</dt><dd>보기 메뉴에서 켜면 0.25 m, 15°, 0.1배 단위로 딱딱 맞춰 움직임</dd>
       </dl>
@@ -191,6 +192,13 @@
         <h2>속성</h2>
         <label class="name">이름 <input id="name" type="text" maxlength="80" /></label>
         <div id="numbers"></div>
+        <div id="spin" role="group" aria-label="모양 돌리기">
+          <label>모양 돌리기 <input id="spin-deg" type="number" step="any" value="90" autocomplete="off" enterkeyhint="done" aria-label="돌릴 각도" /> 도</label>
+          <button data-cmd="spin-x">X 앞뒤로</button>
+          <button data-cmd="spin-y">Y 옆으로</button>
+          <button data-cmd="spin-z">Z 기울이기</button>
+          <p class="hint">위의 회전값은 그대로 두고 모양만 돌립니다. 반대로 돌리려면 -90처럼 적습니다.</p>
+        </div>
         <p id="stats"></p>
       </section>
       <section data-sheet="color">
