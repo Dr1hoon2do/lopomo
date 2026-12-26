@@ -157,7 +157,8 @@ footer:has(#status:empty), footer:has(.live) button { display: none; }
 footer:has(.live) { background: var(--pick); font-weight: 600; }
 
 aside { grid-area: sheet; display: none; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
-body[data-sheet] aside { display: block; }
+/* 입력 중인 칸이 배치가 바뀌며 숨으면 키보드가 닫힌다 */
+body[data-sheet] aside, aside:has(input:focus), aside section:has(input:focus) { display: block; }
 section { display: none; padding: 12px; }
 section h2 { display: none; }
 body[data-sheet='list'] section[data-sheet='list'], body[data-sheet='props'] section[data-sheet='props'], body[data-sheet='color'] section[data-sheet='color'] { display: block; }
@@ -213,7 +214,8 @@ body[data-sheet='list'] section[data-sheet='list'], body[data-sheet='props'] sec
 }
 
 /* 눕힌 휴대폰: 세로가 모자라니 도구는 왼쪽, 시트는 오른쪽에 세운다 */
-@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px) {
+/* 비율로 가르는 까닭: 키보드가 뜨면 세운 화면도 가로가 더 길어지는 브라우저가 있다 */
+@media (max-width: 1023px) and (min-aspect-ratio: 3/2) and (max-height: 520px) {
   body { grid-template: 'top top top' 40px 'tools view sheet' minmax(0, 1fr) / 58px minmax(0, 1fr) auto; }
   nav { flex-direction: column; border: 0; border-right: 1px solid var(--line); overflow: hidden auto; }
   nav button { min-height: 28px; max-height: 44px; }
