@@ -48,6 +48,7 @@
     <div popover id="view-menu" class="menu">
       <button data-cmd="frame">선택에 맞추기 <kbd>F</kbd></button>
       <button data-cmd="xray">투시 <kbd>Alt Z</kbd></button>
+      <button data-cmd="snap">눈금에 맞추기 <kbd>Ctrl</kbd></button>
       <hr />
       <button data-cmd="front">앞 <kbd>Num 1</kbd></button>
       <button data-cmd="right">오른쪽 <kbd>Num 3</kbd></button>
@@ -77,13 +78,21 @@
         <dt>여러 개</dt><dd>켜면 누른 것이 선택에 더해지고, 다시 누르면 빠집니다</dd>
         <dt>상자</dt><dd>켜면 한 손가락으로 끌어 상자 안을 한 번에 선택</dd>
         <dt>대칭</dt><dd>켜고 한쪽을 만지면 반대쪽도 똑같이 바뀝니다</dd>
-        <dt>눈금</dt><dd>켜면 0.25 m, 15°, 0.1배 단위로 딱딱 맞춰 움직임</dd>
+        <dt>눈금</dt><dd>보기 메뉴에서 켜면 0.25 m, 15°, 0.1배 단위로 딱딱 맞춰 움직임</dd>
+      </dl>
+      <h2>모양 다듬기 (편집)</h2>
+      <dl>
+        <dt>나누기</dt><dd>고른 면을 잘게 나눕니다. 고르지 않으면 전체를 나눕니다</dd>
+        <dt>끌기</dt><dd>브러시. 모델을 잡아끌면 원 안의 점들이 부드럽게 따라옵니다</dd>
+        <dt>부드럽게</dt><dd>브러시. 문지른 곳이 완만해집니다</dd>
+        <dt>선 넣기</dt><dd>브러시. 선 가까이를 누른 채 끌어 자리를 잡고 떼면, 모델을 한 바퀴 도는 선이 생깁니다</dd>
+        <dt class="touch">빈 곳</dt><dd class="touch">브러시를 쓸 때도 모델이 없는 곳을 끌면 시점이 돌아갑니다</dd>
       </dl>
       <dl class="keys">
         <dt>시점</dt><dd>휠 버튼 또는 오른쪽 버튼 드래그로 회전, Shift를 함께 누르면 이동, 휠로 확대</dd>
         <dt>선택</dt><dd>클릭, Shift+클릭으로 추가, 드래그로 상자 선택, <kbd>A</kbd> 전체, <kbd>Alt A</kbd> 해제</dd>
         <dt><kbd>Tab</kbd></dt><dd>오브젝트와 편집 전환</dd>
-        <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>점, 선, 면 선택</dd>
+        <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>점, 선, 면 선택. <kbd>4</kbd>는 브러시</dd>
         <dt><kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd></dt><dd>이동, 회전, 크기. 이어서 <kbd>X</kbd> <kbd>Y</kbd> <kbd>Z</kbd>로 축 고정, 숫자로 정확한 값, Ctrl로 눈금 맞춤. 클릭하면 확정, Esc는 취소</dd>
         <dt><kbd>E</kbd></dt><dd>돌출 (편집 모드)</dd>
         <dt><kbd>Shift D</kbd></dt><dd>오브젝트 복제</dd>
@@ -92,15 +101,21 @@
     </div>
 
     <nav aria-label="도구">
+      <button data-cmd="brush-grab" class="brush">끌기</button>
+      <button data-cmd="brush-smooth" class="brush">부드럽게</button>
+      <button data-cmd="brush-cut" class="brush">선 넣기</button>
+      <hr class="brush" />
+      <label class="brush">크기 <input id="brush-size" type="range" min="25" max="160" value="70" /></label>
+      <hr class="brush" />
       <button data-cmd="tool-translate">이동<kbd>G</kbd></button>
       <button data-cmd="tool-rotate">회전<kbd>R</kbd></button>
       <button data-cmd="tool-scale">크기<kbd>S</kbd></button>
       <hr />
       <button data-cmd="multi">여러 개<kbd>⇧</kbd></button>
       <button data-cmd="box">상자</button>
-      <button data-cmd="snap">눈금<kbd>Ctrl</kbd></button>
       <hr />
       <button data-cmd="extrude">돌출<kbd>E</kbd></button>
+      <button data-cmd="subdivide" class="both">나누기</button>
       <button data-cmd="duplicate">복제<kbd>⇧D</kbd></button>
       <button data-cmd="delete">삭제<kbd>X</kbd></button>
     </nav>
@@ -108,11 +123,13 @@
     <main>
       <canvas id="canvas" tabindex="0" aria-label="3D 작업 화면"></canvas>
       <div id="marquee" hidden></div>
+      <div id="ring" hidden></div>
       <div id="float">
         <div class="group" role="group" aria-label="선택 단위" id="elem-modes" hidden>
           <button data-cmd="vert" title="1">점</button>
           <button data-cmd="edge" title="2">선</button>
           <button data-cmd="face" title="3">면</button>
+          <button data-cmd="brush" title="4">브러시</button>
         </div>
         <div class="group"><button id="sym" popovertarget="sym-menu">대칭</button></div>
       </div>

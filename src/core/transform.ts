@@ -1,7 +1,7 @@
 /** 선택한 것을 옮기고 돌리고 키운다. 기즈모와 G/R/S 가 같은 함수를 쓴다 */
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { elemVerts, type V3 } from './mesh';
-import { flip, keepPairs, pairsOf, type Axis } from './mirror';
+import { moveVerts, type Axis } from './mirror';
 import { replaceObj, type Obj, type State } from './store';
 
 export interface Delta {
@@ -37,23 +37,8 @@ export function applyDelta(s: State, pivot: Vector3, d: Delta, sym: Axis | null 
   if (o) {
     const mat = objMatrix(o);
     const back = mat.clone().invert();
-    const verts = [...o.mesh.verts];
-    const picked = elemVerts(o.mesh, s.mode, s.elems);
-    const pairs = sym === null ? null : pairsOf(o.mesh, sym);
-    for (const i of picked) {
-      const twin = pairs?.get(i);
-      if (sym !== null && twin !== undefined && twin !== i && picked.has(twin)) {
-        // 양쪽을 다 골랐으면 + 쪽이 이끈다
-        const gap = o.mesh.verts[i][sym] - o.mesh.verts[twin][sym];
-        if (gap < 0 || (gap === 0 && i > twin)) continue;
-      }
-      const p: V3 = new Vector3(...place(new Vector3(...o.mesh.verts[i]).applyMatrix4(mat))).applyMatrix4(back).toArray();
-      if (sym !== null && twin === i) p[sym] = 0; // 거울 위의 점은 거울을 벗어나지 않는다
-      verts[i] = p;
-      if (sym !== null && twin !== undefined && twin !== i) verts[twin] = flip(p, sym);
-    }
-    const mesh = { ...o.mesh, verts };
-    if (sym !== null && pairs) keepPairs(mesh, sym, pairs);
+    const moved = new Map([...elemVerts(o.mesh, s.mode, s.elems)].map((i) => [i, new Vector3(...place(new Vector3(...o.mesh.verts[i]).applyMatrix4(mat))).applyMatrix4(back).toArray() as V3]));
+    const mesh = moveVerts(o.mesh, moved, sym);
     return { ...s, objects: replaceObj(s.objects, o.id, { mesh }) };
   }
   return {

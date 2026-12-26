@@ -5,7 +5,7 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
-import { edgeVerts, elemVerts, meshEdges, type Mesh } from '../core/mesh';
+import { edgeVerts, elemVerts, faceEdges, meshEdges, type ElemMode, type Mesh } from '../core/mesh';
 import { twins, type Axis } from '../core/mirror';
 import type { Obj, State } from '../core/store';
 import { objMatrix, pivotOf, selectedPoints } from '../core/transform';
@@ -36,6 +36,8 @@ export class View {
   private readonly scene = new THREE.Scene();
   private readonly parts = new Map<number, Part>();
   private readonly overlay = new THREE.Group();
+  /** 덧그리는 재질. 버렸다 다시 만들면 끄는 동안 매번 셰이더를 컴파일해서 느려진다 */
+  private readonly paints = new Map<string, THREE.Material>();
   private readonly ray = new THREE.Raycaster();
   private queued = false;
   private state!: State;
@@ -136,25 +138,29 @@ export class View {
     p.mesh.matrixWorld.copy(p.mesh.matrix);
   }
 
+  private paint(key: string, make: () => THREE.Material): THREE.Material {
+    let p = this.paints.get(key);
+    if (!p) this.paints.set(key, (p = make()));
+    p.depthTest = !this.xray;
+    return p;
+  }
+
   private lines(m: Mesh, keys: Iterable<string>, color: number, width: number): THREE.Object3D {
     const pos = [...keys].flatMap((k) => edgeVerts(k).flatMap((v) => m.verts[v]));
-    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pos), new LineMaterial({ color, linewidth: width, depthTest: !this.xray }));
+    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pos), this.paint(`line ${color} ${width}`, () => new LineMaterial({ color, linewidth: width })) as LineMaterial);
     l.frustumCulled = false;
     return l;
   }
 
   private points(m: Mesh, ids: Iterable<number>, color: number, size: number): THREE.Object3D {
     const geo = new THREE.BufferGeometry().setFromPoints([...ids].map((i) => new THREE.Vector3(...m.verts[i])));
-    const p = new THREE.Points(geo, new THREE.PointsMaterial({ color, size: size * this.renderer.getPixelRatio(), sizeAttenuation: false, depthTest: !this.xray }));
+    const p = new THREE.Points(geo, this.paint(`point ${color} ${size}`, () => new THREE.PointsMaterial({ color, size, sizeAttenuation: false })));
     p.frustumCulled = false;
     return p;
   }
 
   private drawOverlay(s: State, sym: Axis | null): void {
-    this.overlay.traverse((o) => {
-      (o as THREE.Mesh).geometry?.dispose();
-      ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose();
-    });
+    this.overlay.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.overlay.clear();
     for (const o of s.objects) {
       const editing = o.id === s.edit;
@@ -180,7 +186,7 @@ export class View {
         else if (s.mode === 'edge') g.add(this.lines(o.mesh, set, color, 4));
         else {
           const { geo } = flatGeometry(o.mesh, [...set].map(Number));
-          g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, depthTest: !this.xray })));
+          g.add(new THREE.Mesh(geo, this.paint(`face ${color}`, () => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false }))));
         }
       }
     }
@@ -191,7 +197,7 @@ export class View {
     const box = new THREE.Box3().setFromPoints(m.verts.map((v) => new THREE.Vector3(...v)));
     const c = box.getCenter(new THREE.Vector3()).setComponent(axis, 0);
     const size = box.getSize(new THREE.Vector3()).multiplyScalar(1.3).addScalar(0.15).setComponent(axis, 1e-4);
-    const plane = new THREE.Mesh(new THREE.BoxGeometry(...size.toArray()), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, depthWrite: false }));
+    const plane = new THREE.Mesh(new THREE.BoxGeometry(...size.toArray()), this.paint('mirror', () => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, depthWrite: false })));
     plane.position.copy(c);
     return plane;
   }
@@ -222,6 +228,18 @@ export class View {
     return this.ray.ray;
   }
 
+  /** 화면의 점을 through 를 지나고 화면과 나란한 평면에 옮긴다 */
+  onPlane(at: THREE.Vector2, through: THREE.Vector3): THREE.Vector3 | null {
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new THREE.Vector3()), through);
+    return this.rayAt(at.x, at.y).intersectPlane(plane, new THREE.Vector3());
+  }
+
+  /** p 만큼 떨어진 곳에서 화면 1px 의 길이 */
+  pixelAt(p: THREE.Vector3): number {
+    const depth = p.clone().sub(this.camera.position).dot(this.camera.getWorldDirection(new THREE.Vector3()));
+    return (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * depth) / this.canvas.clientHeight;
+  }
+
   private visible(p: THREE.Vector3): boolean {
     if (this.xray) return true;
     const dir = p.clone().sub(this.camera.position);
@@ -237,14 +255,58 @@ export class View {
     return this.ray.intersectObjects([...this.parts.values()].map((p) => p.mesh), false)[0]?.object.userData.id ?? null;
   }
 
+  private hit(o: Obj, x: number, y: number): { face: number; p: THREE.Vector3 } | null {
+    const part = this.parts.get(o.id)!;
+    this.rayAt(x, y);
+    const hit = this.ray.intersectObject(part.mesh, false)[0];
+    return hit ? { face: part.triFace[hit.faceIndex!], p: hit.point } : null;
+  }
+
+  /** 손가락이 닿은 면에서 가장 가까운 점. 살짝 빗나가면 화면에서 가까운 점 */
+  nearVert(o: Obj, x: number, y: number, touch: boolean): number | null {
+    const hit = this.hit(o, x, y);
+    if (!hit) {
+      const key = this.pickElem(o, x, y, touch, 'vert');
+      return key === null ? null : +key;
+    }
+    const { mesh } = this.state.objects.find((q) => q.id === o.id)!; // 문지르는 동안에는 o 보다 새 모양이다
+    const mat = objMatrix(o);
+    const far = (i: number): number => new THREE.Vector3(...mesh.verts[i]).applyMatrix4(mat).distanceToSquared(hit.p);
+    return mesh.faces[hit.face].v.reduce((a, b) => (far(b) < far(a) ? b : a));
+  }
+
+  /** 손가락이 닿은 면에서 화면으로 가장 가까운 변 */
+  nearEdge(o: Obj, x: number, y: number, touch: boolean): string | null {
+    const hit = this.hit(o, x, y);
+    if (!hit) return this.pickElem(o, x, y, touch, 'edge');
+    const world = this.worldVerts(o);
+    const at = new THREE.Vector2(x, y);
+    const far = (k: string): number => this.toEdge(world, k, at)?.d ?? Infinity;
+    return faceEdges(o.mesh.faces[hit.face]).reduce((a, b) => (far(b) < far(a) ? b : a));
+  }
+
+  /** 화면의 점과 가장 가까운 변 위의 자리 0~1 */
+  alongEdge(o: Obj, key: string, at: THREE.Vector2): number {
+    const [a, b] = edgeVerts(key).map((i) => new THREE.Vector3(...o.mesh.verts[i]).applyMatrix4(objMatrix(o)));
+    const p = new THREE.Vector3();
+    this.rayAt(at.x, at.y).distanceSqToSegment(a, b, undefined, p);
+    return p.distanceTo(a) / (a.distanceTo(b) || 1);
+  }
+
+  private toEdge(world: THREE.Vector3[], key: string, at: THREE.Vector2): { d: number; p: THREE.Vector3 } | null {
+    const [a, b] = edgeVerts(key).map((i) => world[i]);
+    const [sa, sb] = [this.toScreen(a), this.toScreen(b)];
+    if (!sa || !sb) return null;
+    const ab = sb.clone().sub(sa);
+    const t = THREE.MathUtils.clamp(at.clone().sub(sa).dot(ab) / (ab.lengthSq() || 1), 0, 1);
+    return { d: sa.addScaledVector(ab, t).distanceTo(at), p: a.clone().lerp(b, t) };
+  }
+
   /** 편집 중인 메시에서 화면의 점에 가장 가까운 요소 */
-  pickElem(o: Obj, x: number, y: number, touch: boolean): string | null {
-    const mode = this.state.mode;
+  pickElem(o: Obj, x: number, y: number, touch: boolean, mode: ElemMode = this.state.mode): string | null {
     if (mode === 'face') {
-      const part = this.parts.get(o.id)!;
-      this.rayAt(x, y);
-      const hit = this.ray.intersectObject(part.mesh, false)[0];
-      return hit ? String(part.triFace[hit.faceIndex!]) : null;
+      const hit = this.hit(o, x, y);
+      return hit ? String(hit.face) : null;
     }
     const world = this.worldVerts(o);
     const at = new THREE.Vector2(x, y);
@@ -256,13 +318,8 @@ export class View {
       });
     else
       for (const key of meshEdges(o.mesh)) {
-        const [a, b] = edgeVerts(key).map((i) => world[i]);
-        const [sa, sb] = [this.toScreen(a), this.toScreen(b)];
-        if (!sa || !sb) continue;
-        const ab = sb.clone().sub(sa);
-        const t = THREE.MathUtils.clamp(at.clone().sub(sa).dot(ab) / (ab.lengthSq() || 1), 0, 1);
-        const d = sa.addScaledVector(ab, t).distanceTo(at);
-        if (d < (touch ? 22 : 10)) found.push({ key, d, p: a.clone().lerp(b, t) });
+        const e = this.toEdge(world, key, at);
+        if (e && e.d < (touch ? 22 : 10)) found.push({ key, ...e });
       }
     return found.sort((a, b) => a.d - b.d).find((f) => this.visible(f.p))?.key ?? null;
   }

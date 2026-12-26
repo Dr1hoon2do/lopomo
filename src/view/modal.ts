@@ -135,8 +135,8 @@ export class Modal {
         d.move.copy(axis.dir).multiplyScalar(n);
         text = `이동 ${axis.name} ${n.toFixed(2)}`;
       } else {
-        const a = this.onPlane(this.from);
-        const b = this.onPlane(this.now);
+        const a = this.view.onPlane(this.from, this.origin);
+        const b = this.view.onPlane(this.now, this.origin);
         if (a && b) d.move.subVectors(b, a);
         d.move.set(snap(d.move.x, SNAP.move, snapping), snap(d.move.y, SNAP.move, snapping), snap(d.move.z, SNAP.move, snapping));
         text = `이동 ${d.move.toArray().map((n) => n.toFixed(2)).join(', ')}`;
@@ -162,12 +162,6 @@ export class Modal {
     }
     this.onStatus(text);
     this.store.preview(applyDelta(this.base, this.origin, d, this.store.sym));
-  }
-
-  /** 마우스 자리를 기준점을 지나고 화면과 나란한 평면에 옮긴다 */
-  private onPlane(at: THREE.Vector2): THREE.Vector3 | null {
-    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(this.view.camera.getWorldDirection(new THREE.Vector3()), this.origin);
-    return this.view.rayAt(at.x, at.y).intersectPlane(plane, new THREE.Vector3());
   }
 
   /** 마우스가 축을 따라 움직인 거리 */

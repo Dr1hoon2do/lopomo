@@ -1,5 +1,6 @@
 /** 시작점: 화면·패널·입력을 묶고 명령을 실행한다 */
-import { Matrix3, TOUCH, Vector3 } from 'three';
+import { Matrix3, TOUCH, Vector2, Vector3 } from 'three';
+import { subdivideFaces } from './core/cut';
 import { allElems, convertElems, deleteElems, edgeKey, edgeVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh } from './core/mesh';
 import { isSymmetric, mirrorObj, pairExtruded, symmetrize, twins, type Axis } from './core/mirror';
 import { PRIMITIVES } from './core/primitives';
@@ -10,18 +11,21 @@ import { exportAs, IMPORT_TYPES, importFiles, type ExportFormat } from './io/for
 import { fromProject, toProject } from './io/project';
 import { inClaude, saveFiles } from './io/save';
 import { $, Panels } from './ui/panels';
+import { Brush, type Tool } from './view/brush';
 import { Modal, SNAP } from './view/modal';
 import { View } from './view/view';
 
 const store = new Store();
 const canvas = $<HTMLCanvasElement>('canvas');
 const view = new View(canvas);
-const panels = new Panels(store, view, paint);
 let modalText: string | null = null;
-const modal = new Modal(store, view, $('shield'), $('modal-bar'), (t) => {
+const live = (t: string | null): void => {
   modalText = t;
   showStatus();
-});
+};
+const modal = new Modal(store, view, $('shield'), $('modal-bar'), live);
+const brush = new Brush(store, view, $('ring'), live, (t) => toast(t));
+const panels = new Panels(store, view, brush, paint);
 
 // ── 알림과 상태 줄 ──────────────────────────────────────────
 
@@ -38,12 +42,14 @@ const fail = (what: string, e: unknown): void => {
 };
 
 const touchFirst = matchMedia('(pointer: coarse)').matches;
+const HINTS: Record<Tool, string> = { grab: '모델을 잡아끄세요', smooth: '울퉁불퉁한 곳을 문지르세요', cut: '선 가까이를 누른 채 끌고, 떼면 선이 들어갑니다' };
 function showStatus(): void {
   const s = store.state;
   $('status').classList.toggle('live', modalText !== null);
   const kind = { vert: '점', edge: '선', face: '면' }[s.mode];
   $('status').textContent =
-    touchFirst ? modalText ?? (s.edit !== null ? `${kind} ${s.elems.size}개` : s.sel.size ? `${s.sel.size}개 선택` : '')
+    brush.active ? modalText ?? HINTS[brush.tool]
+    : touchFirst ? modalText ?? (s.edit !== null ? `${kind} ${s.elems.size}개` : s.sel.size ? `${s.sel.size}개 선택` : '')
     : modalText !== null ? `${modalText}    X Y Z 축 고정, 숫자 입력, Ctrl 눈금 맞춤, 클릭 확정, Esc 취소`
     : s.edit !== null ? `${kind} ${s.elems.size}개 선택. G 이동, R 회전, S 크기, E 돌출, X 삭제, Tab 편집 끝내기`
     : s.sel.size ? `오브젝트 ${s.sel.size}개 선택. G 이동, R 회전, S 크기, Shift+D 복제, X 삭제, Tab 편집`
@@ -66,10 +72,11 @@ function saveNow(): void {
 addEventListener('visibilitychange', () => document.hidden && saveTimer && saveNow());
 
 store.onChange((saved) => {
+  if (saved) queueSave();
+  if (brush.active && !brush.busy && store.state.elems.size) return store.select({ elems: new Set() }); // 실행 취소 등으로 선택이 돌아와도 브러시는 쓰지 않는다
   view.sync(store.state, store.sym);
   panels.sync();
   showStatus();
-  if (saved) queueSave();
 });
 
 // ── 명령 ──────────────────────────────────────────────────
@@ -100,7 +107,36 @@ function setEdit(on: boolean): void {
 
 function setMode(mode: ElemMode): void {
   const o = store.editing;
+  brush.on = false;
   if (o) store.select({ mode, elems: convertElems(o.mesh, store.state.mode, mode, store.state.elems) });
+}
+
+function toggleBrush(): void {
+  const o = store.editing;
+  if (!o) return;
+  brush.on = !brush.on;
+  store.select({ mode: 'vert', elems: new Set() });
+  if (brush.on && o.mesh.verts.length < 20) toast('점이 적어서 모서리만 움직입니다. 나누기를 한두 번 누르면 부드럽게 휘어집니다.');
+}
+
+function setBrush(tool: Tool): void {
+  brush.tool = tool;
+  panels.sync();
+  showStatus();
+}
+
+const MAX_FACES = 8000; // 이보다 많으면 휴대폰에서 끊긴다
+function subdivide(): void {
+  const s = store.state;
+  const o = store.editing;
+  if (!o) return;
+  const picked = convertElems(o.mesh, s.mode, 'face', s.elems);
+  if (s.elems.size && !picked.size) return toast('나누려면 면을 고르세요. 아무것도 고르지 않으면 전체를 나눕니다.');
+  const { mesh, from } = subdivideFaces(o.mesh, picked.size ? store.withTwins(o.mesh, 'face', picked) : allElems(o.mesh, 'face'));
+  if (mesh.faces.length > MAX_FACES) return toast('면이 너무 많아져서 더 나누지 않았습니다.');
+  const elems = new Set(from.flatMap((f, i) => (picked.has(String(f)) ? [String(i)] : [])));
+  store.commit({ objects: replaceObj(s.objects, o.id, { mesh }), mode: picked.size ? 'face' : s.mode, elems });
+  if (!picked.size) toast(`전체를 면 ${mesh.faces.length}개로 나눴습니다.`);
 }
 
 function leads(m: Mesh, face: string, picked: ReadonlySet<string>, axis: Axis): boolean {
@@ -276,11 +312,10 @@ const COMMANDS: Record<string, () => void> = {
   },
   box: () => {
     panels.box = !panels.box;
-    view.orbit.touches.ONE = panels.box ? null : TOUCH.ROTATE; // 두 손가락 시점 조작은 그대로 된다
     panels.sync();
   },
   snap: () => {
-    panels.snap = modal.snapOn = !panels.snap;
+    panels.snap = modal.snapOn = brush.snapOn = !panels.snap;
     setSnap(panels.snap);
     panels.sync();
   },
@@ -291,6 +326,11 @@ const COMMANDS: Record<string, () => void> = {
   'sym-z': () => setSym(2),
   symmetrize: makeSymmetric,
   'mirror-copy': mirrorCopy,
+  brush: toggleBrush,
+  'brush-grab': () => setBrush('grab'),
+  'brush-smooth': () => setBrush('smooth'),
+  'brush-cut': () => setBrush('cut'),
+  subdivide,
   extrude,
   duplicate,
   delete: remove,
@@ -344,11 +384,19 @@ for (const b of tabs)
     for (const t of tabs) t.ariaExpanded = String(open && t === b);
   };
 
+// 크기를 바꾸는 동안 화면 가운데에 원을 보여 준다
+const size = $<HTMLInputElement>('brush-size');
+size.oninput = () => {
+  brush.size = size.valueAsNumber;
+  brush.showRing(new Vector2(canvas.clientWidth / 2, canvas.clientHeight / 2));
+};
+size.onchange = () => brush.showRing(null);
+
 // ── 키보드 ─────────────────────────────────────────────────
 // 한글 입력 상태에서도 되도록 글자(key)가 아니라 자리(code)로 본다
 
 const KEYS: Record<string, () => void> = {
-  Digit1: COMMANDS.vert, Digit2: COMMANDS.edge, Digit3: COMMANDS.face,
+  Digit1: COMMANDS.vert, Digit2: COMMANDS.edge, Digit3: COMMANDS.face, Digit4: COMMANDS.brush,
   Numpad1: COMMANDS.front, Numpad3: COMMANDS.right, Numpad7: COMMANDS.top,
   KeyG: () => modal.start('move'), KeyR: () => modal.start('turn'), KeyS: () => modal.start('scale'),
   KeyE: extrude, KeyX: remove, Delete: remove, KeyF: COMMANDS.frame, KeyA: () => selectAll(true),
@@ -361,7 +409,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     return modal.key(e);
   }
-  if (view.gizmo.dragging) return;
+  if (view.gizmo.dragging || brush.busy) return;
   const target = e.target as HTMLElement;
   if (target.matches('input') || document.querySelector(':popover-open')) return;
   if (e.code === 'Tab') {
@@ -426,14 +474,21 @@ const dropPress = (): void => {
 };
 
 // 끌고 난 직후의 탭을 브라우저가 스크롤 멈춤으로 삼키지 않게 하고, 두 번 탭 확대도 막는다
-canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+for (const el of [canvas, $('shield')]) el.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
 // 기즈모를 끄는 동안 다른 손가락이 닿아도 튀지 않게 한다
 for (const type of ['pointerdown', 'pointermove', 'pointerup'] as const)
   canvas.addEventListener(type, (e) => view.gizmo.dragging && !e.isPrimary && e.stopImmediatePropagation(), true);
 
+// 시점 조작보다 먼저 받아서, 한 손가락이 시점을 돌릴지 정한다. 두 손가락 시점 조작은 언제나 된다
+canvas.addEventListener('pointerdown', (e) => {
+  const own = brush.active ? brush.down(e) : panels.box;
+  view.orbit.touches.ONE = own ? null : TOUCH.ROTATE;
+}, true);
 canvas.addEventListener('pointerdown', (e) => {
   canvas.focus();
   fingers.add(e.pointerId);
+  if (fingers.size > 1) brush.cancel();
+  if (brush.active) return;
   if (e.button !== 0 || fingers.size > 1) return dropPress(); // 두 번째 손가락이 닿으면 시점 조작이다
   press = { ...local(e), far: false, handle: view.gizmo.dragging };
   canvas.setPointerCapture(e.pointerId);

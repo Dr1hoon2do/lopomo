@@ -45,6 +45,32 @@ export function pairsOf(m: Mesh, axis: Axis): Pairs {
 /** 점 번호가 그대로인 새 메시에 짝을 물려준다 */
 export const keepPairs = (m: Mesh, axis: Axis, pairs: Pairs): void => void cache.set(m, { axis, pairs });
 
+/** 점들을 새 자리로 옮긴다. sym 을 주면 짝도 뒤집힌 자리로 간다. 양쪽을 다 옮기면 side(+1, -1) 쪽이 이끈다 */
+export function moveVerts(m: Mesh, moved: ReadonlyMap<number, V3>, sym: Axis | null, side = 1): Mesh {
+  const verts = [...m.verts];
+  if (sym === null) {
+    for (const [i, p] of moved) verts[i] = p;
+    return { ...m, verts };
+  }
+  const pairs = pairsOf(m, sym);
+  for (const [i, p] of moved) {
+    const twin = pairs.get(i);
+    if (twin === i) {
+      verts[i] = p.map((n, c) => (c === sym ? 0 : n)) as V3; // 거울 위의 점은 거울을 벗어나지 않는다
+      continue;
+    }
+    if (twin !== undefined && moved.has(twin)) {
+      const gap = (m.verts[i][sym] - m.verts[twin][sym]) * side;
+      if (gap < 0 || (gap === 0 && i > twin)) continue;
+    }
+    verts[i] = p;
+    if (twin !== undefined) verts[twin] = flip(p, sym);
+  }
+  const mesh = { ...m, verts };
+  keepPairs(mesh, sym, pairs);
+  return mesh;
+}
+
 /** 돌출 직후에는 새 점이 옛 점과 한 자리에 겹쳐 자리로는 못 찾는다. made(옛 점 → 새 점)로 짝을 옮긴다 */
 export function pairExtruded(before: Mesh, after: Mesh, axis: Axis, made: ReadonlyMap<number, number>): void {
   const old = pairsOf(before, axis);

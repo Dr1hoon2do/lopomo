@@ -25,7 +25,7 @@ export const edgeVerts = (key: string): [number, number] => key.split('_').map(N
 
 /** 면의 변 [시작, 끝] 들 (면이 도는 방향) */
 const loop = (f: Face): [number, number][] => f.v.map((a, i) => [a, f.v[(i + 1) % f.v.length]]);
-const faceEdges = (f: Face): string[] => loop(f).map(([a, b]) => edgeKey(a, b));
+export const faceEdges = (f: Face): string[] => loop(f).map(([a, b]) => edgeKey(a, b));
 
 export const meshEdges = (m: Mesh): Set<string> => new Set(m.faces.flatMap(faceEdges));
 

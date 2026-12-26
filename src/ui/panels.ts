@@ -3,6 +3,7 @@ import { MathUtils } from 'three';
 import type { V3 } from '../core/mesh';
 import { replaceObj, type Obj, type Store } from '../core/store';
 import { nonZero } from '../core/transform';
+import type { Brush } from '../view/brush';
 import type { View } from '../view/view';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -32,6 +33,7 @@ export class Panels {
   constructor(
     private readonly store: Store,
     private readonly view: View,
+    private readonly brush: Brush,
     onColor: () => void,
   ) {
     const pick = (c: number): void => {
@@ -94,13 +96,18 @@ export class Panels {
     for (const i of [0, 1, 2]) press(`sym-${'xyz'[i]}`, sym === i);
     disable('symmetrize', !o);
     disable('mirror-copy', editing || !s.sel.size);
-    for (const m of ['vert', 'edge', 'face']) press(m, s.mode === m);
+    const brushing = this.brush.active;
+    document.body.classList.toggle('brushing', brushing);
+    press('brush', brushing);
+    for (const t of ['grab', 'smooth', 'cut']) press(`brush-${t}`, this.brush.tool === t);
+    $<HTMLInputElement>('brush-size').disabled = this.brush.tool === 'cut';
+    for (const m of ['vert', 'edge', 'face']) press(m, !brushing && s.mode === m);
     for (const m of ['translate', 'rotate', 'scale']) press(`tool-${m}`, this.view.gizmo.mode === m);
     press('xray', this.view.xray);
     press('multi', this.multi);
     press('box', this.box);
     press('snap', this.snap);
-    document.querySelector<HTMLElement>('[data-cmd=extrude]')!.hidden = !editing;
+    for (const cmd of ['extrude', 'subdivide']) document.querySelector<HTMLElement>(`[data-cmd=${cmd}]`)!.hidden = !editing;
     document.querySelector<HTMLElement>('[data-cmd=duplicate]')!.hidden = editing;
     disable('undo', !this.store.canUndo);
     disable('redo', !this.store.canRedo);
