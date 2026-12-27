@@ -648,9 +648,24 @@ const dropPress = (): void => {
 
 // 끌고 난 직후의 탭을 브라우저가 스크롤 멈춤으로 삼키지 않게 하고, 두 번 탭 확대도 막는다
 for (const el of [canvas, $('shield')]) el.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
-// 기즈모를 끄는 동안 다른 손가락이 닿아도 튀지 않게 한다
-for (const type of ['pointerdown', 'pointermove', 'pointerup'] as const)
-  canvas.addEventListener(type, (e) => view.gizmo.dragging && !e.isPrimary && e.stopImmediatePropagation(), true);
+function releaseAll(): void {
+  fingers.clear();
+  dropPress();
+  brush.cancel();
+  view.release();
+}
+/** 기즈모를 잡은 손가락. 그동안 다른 손가락이 닿아도 튀지 않게 막는다 */
+let grip = -1;
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const)
+  canvas.addEventListener(type, (e) => view.gizmo.dragging && e.pointerId !== grip && !(type === 'pointerdown' && e.isPrimary) && e.stopImmediatePropagation(), true);
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.isPrimary && (fingers.size || view.gizmo.dragging)) releaseAll(); // 첫 손가락인데 남은 것이 있으면 뗀 것을 놓친 것이다
+  grip = e.pointerId;
+  view.gizmo.enabled = !fingers.size; // 두 번째 손가락은 시점 조작이라 화살표를 잡지 않는다
+}, true);
+// 폰이 알림이나 홈 제스처로 터치를 가로채면 pointerup 이 오지 않기도 한다. 남은 손가락 수는 touches 가 정확하다
+for (const type of ['touchend', 'touchcancel'] as const) addEventListener(type, (e) => e.touches.length || releaseAll());
+addEventListener('visibilitychange', () => document.hidden && releaseAll());
 
 // 시점 조작보다 먼저 받아서, 한 손가락이 시점을 돌릴지 정한다. 두 손가락 시점 조작은 언제나 된다
 canvas.addEventListener('pointerdown', (e) => {

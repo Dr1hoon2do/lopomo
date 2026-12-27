@@ -83,12 +83,13 @@ export class View {
     );
 
     this.camera.position.set(3.2, 2.6, 4.2);
+    // 화살표가 먼저 손가락을 받아야 화살표를 잡은 손가락을 시점 조작이 세지 않는다
+    this.gizmo = new TransformControls(this.camera, canvas);
     this.orbit = new OrbitControls(this.camera, canvas);
     this.orbit.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
     this.orbit.addEventListener('change', () => this.render());
     // 폰은 뒤에 남은 앱의 그래픽 메모리를 거둬 간다. 돌려받으면 다시 그려야 빈 화면으로 남지 않는다
     this.renderer.domElement.addEventListener('webglcontextrestored', () => this.render());
-    this.gizmo = new TransformControls(this.camera, canvas);
     this.gizmo.addEventListener('change', () => this.render());
     this.gizmo.addEventListener('dragging-changed', (e) => (this.orbit.enabled = !e.value));
     this.scene.add(this.gizmo.getHelper());
@@ -101,6 +102,14 @@ export class View {
       this.camera.updateProjectionMatrix();
       this.renderer.render(this.scene, this.camera); // 크기가 바뀌면 화면이 지워지므로 바로 그린다
     }).observe(canvas);
+  }
+
+  /** 닿은 손가락이 없다. 뗐다는 신호를 놓쳤어도 화살표와 시점 조작이 손가락을 놓게 한다 */
+  release(): void {
+    this.gizmo.enabled = true;
+    if (this.gizmo.dragging) this.gizmo.pointerUp(null);
+    this.orbit.disconnect();
+    this.orbit.connect(this.canvas);
   }
 
   render(): void {
