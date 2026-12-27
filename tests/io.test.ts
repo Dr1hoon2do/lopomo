@@ -85,3 +85,55 @@ describe('zip 불러오기', () => {
     await expect(importFiles([new File(['nope'], 'b.zip')], 1)).rejects.toThrow('압축을 풀 수 없습니다');
   });
 });
+
+describe('FBX 의 다각형 면', () => {
+  const V = [[0, 0, 0], [200, 0, 0], [200, 100, 0], [100, 100, 0], [100, 200, 0], [0, 200, 0], [0, 0, 100], [200, 0, 100], [0, 200, 100]];
+  /** 끝 점을 뒤집어 적는 FBX 글자 형식 */
+  const fbx = (faces: number[][], mats: number[]): File => {
+    const list = (a: number[], tab = '\t\t'): string => `*${a.length} {\n${tab}\ta: ${a.join(',')}\n${tab}}`;
+    return new File([`; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXVersion: 7400
+}
+Objects:  {
+	Geometry: 100, "Geometry::g", "Mesh" {
+		Vertices: ${list(V.flat())}
+		PolygonVertexIndex: ${list(faces.flatMap((f) => f.map((v, i) => (i === f.length - 1 ? -v - 1 : v))))}
+		LayerElementMaterial: 0 {
+			MappingInformationType: "ByPolygon"
+			ReferenceInformationType: "IndexToDirect"
+			Materials: ${list(mats, '\t\t\t')}
+		}
+	}
+	Model: 200, "Model::shape", "Mesh" {
+	}
+	Material: 300, "Material::a", "" {
+		ShadingModel: "phong"
+	}
+	Material: 301, "Material::b", "" {
+		ShadingModel: "phong"
+	}
+}
+Connections:  {
+	C: "OO",200,0
+	C: "OO",100,200
+	C: "OO",300,200
+	C: "OO",301,200
+}
+`], 'p.fbx');
+  };
+  it('사각형, 오목한 육각형, 삼각형을 섞어도 원래 면으로 읽는다', async () => {
+    const faces = [[0, 1, 2, 3, 4, 5], [0, 6, 7, 1], [0, 5, 8], [0, 5, 8, 6]];
+    for (const mats of [[0, 0, 0, 0], [0, 1, 1, 0]]) {
+      const [o] = await importFiles([fbx(faces, mats)], 1);
+      expect(o.mesh.faces.map((f) => f.v.length)).toEqual([6, 4, 3, 4]);
+      expect(o.mesh.faces.map((f) => f.v.map((i) => o.mesh.verts[i].map((n) => Math.round(n * 100))))).toEqual(faces.map((f) => f.map((i) => V[i])));
+    }
+  });
+  it('겹친 점은 빼고, 한 점을 두 번 지나는 면만 쪼갠다', async () => {
+    const [o] = await importFiles([fbx([[0, 0, 1, 2, 3], [0, 1, 2, 0, 4, 5], [0, 1, 7, 6]], [0, 0, 0])], 1);
+    expect(o.mesh.faces[0].v.length).toBe(4);
+    expect(o.mesh.faces.at(-1)!.v.length).toBe(4);
+    for (const f of o.mesh.faces) expect(new Set(f.v).size).toBe(f.v.length);
+  });
+});

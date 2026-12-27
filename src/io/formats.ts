@@ -1,7 +1,7 @@
 /** 파일 형식별 내보내기와 불러오기. 무거운 변환기는 쓸 때 받아 온다 */
 import * as THREE from 'three';
 import type { Obj } from '../core/store';
-import { fromScene, toScene } from './geometry';
+import { fromScene, keepPolygons, toScene } from './geometry';
 import { fromObj, toObj } from './obj';
 
 export interface OutFile {
@@ -57,7 +57,8 @@ async function importFile(f: File, mtl: string, id: number): Promise<Obj[]> {
   }
   if (kind === 'fbx') {
     const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js');
-    const root = new FBXLoader().parse(await f.arrayBuffer(), '');
+    const data = await f.arrayBuffer();
+    const root = keepPolygons(() => new FBXLoader().parse(data, ''));
     root.scale.multiplyScalar((root.userData.unitScaleFactor ?? 1) / 100); // FBX 의 기본 단위는 cm
     return fromScene(root, id, name);
   }

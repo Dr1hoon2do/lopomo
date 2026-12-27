@@ -80,12 +80,35 @@ class Welder {
       if (i === undefined) this.at.set(key, (i = this.mesh.verts.push(p) - 1));
       return i;
     });
-    if (new Set(v).size === 3) this.mesh.faces.push({ v, color } satisfies Face);
+    const face: Face = { v: v.filter((i, k) => i !== v[(k + 1) % v.length]), color };
+    const { length } = face.v;
+    if (length < 3) return;
+    if (new Set(face.v).size === length) this.mesh.faces.push(face);
+    // 한 점을 두 번 지나는 면(구멍 뚫린 면)은 다룰 수 없어서 이것만 쪼갠다
+    else for (const tri of triangulate(this.mesh, face)) if (new Set(tri).size === 3) this.mesh.faces.push({ v: tri, color });
+  }
+}
+
+/**
+ * read 가 다각형을 삼각형으로 쪼개는 대신 꼭짓점을 그대로 늘어놓게 한다. FBXLoader 는 원래 면을 알려 주지 않는다.
+ * n 각형 = (0, 0, j) 다음에 (1, 1, 1) … (n-1, n-1, n-1). 진짜 삼각형은 점이 겹치지 않아 구분된다. fromScene 이 다시 읽는다
+ */
+export function keepPolygons<T>(read: () => T): T {
+  const original = THREE.ShapeUtils.triangulateShape;
+  THREE.ShapeUtils.triangulateShape = (p) => {
+    const j = p.findIndex((q) => q.x !== p[0].x || q.y !== p[0].y);
+    return j < 0 ? [] : [[0, 0, j], ...p.slice(1).map((_, i) => [i + 1, i + 1, i + 1])];
+  };
+  try {
+    return read();
+  } finally {
+    THREE.ShapeUtils.triangulateShape = original;
   }
 }
 
 /**
  * 불러온 Three.js 장면을 오브젝트로 바꾼다. 회전과 크기는 점에 구워 넣고 위치만 남긴다.
+ * keepPolygons 로 읽은 다각형은 한 면으로 되살린다.
  * owner 가 같은 값을 돌려주는 메시들은 한 오브젝트로 합친다 (GLB 는 재질마다 메시를 나눠 담는다).
  */
 export function fromScene(root: THREE.Object3D, firstId: number, fallbackName: string, owner: (m: THREE.Mesh) => THREE.Object3D = (m) => m): Obj[] {
@@ -107,11 +130,18 @@ export function fromScene(root: THREE.Object3D, firstId: number, fallbackName: s
     const ranges = Array.isArray(mesh.material) ? mesh.geometry.groups : [{ start: 0, count: total, materialIndex: 0 }];
     for (const r of ranges) {
       const base = mats[r.materialIndex ?? 0]?.color ?? new THREE.Color(1, 1, 1);
-      for (let t = r.start; t + 2 < Math.min(total, r.start + r.count); t += 3) {
-        const ids = [t, t + 1, t + 2].map((k) => index?.getX(k) ?? k);
+      const end = Math.min(total, r.start + r.count);
+      const at = (t: number): number[] => [t, t + 1, t + 2].map((k) => index?.getX(k) ?? k);
+      const same = (a: number, b: number): boolean => pos.getX(a) === pos.getX(b) && pos.getY(a) === pos.getY(b) && pos.getZ(a) === pos.getZ(b);
+      for (let t = r.start; t + 2 < end; t += 3) {
+        let ids = at(t);
+        if (same(ids[0], ids[1]) && !same(ids[0], ids[2])) {
+          ids = [ids[0]];
+          for (let c; t + 5 < end && same((c = at(t + 3))[0], c[1]) && same(c[0], c[2]); t += 3) ids.push(c[0]);
+        }
         if (flip) ids.reverse();
         const color = base.clone();
-        if (vcol) color.multiply(new THREE.Color(...[0, 1, 2].map((c) => ids.reduce((s, i) => s + vcol.getComponent(i, c), 0) / 3)));
+        if (vcol) color.multiply(new THREE.Color(...[0, 1, 2].map((c) => ids.reduce((s, i) => s + vcol.getComponent(i, c), 0) / ids.length)));
         weld.add(
           ids.map((i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).sub(origin).toArray()),
           color.getHex(),
