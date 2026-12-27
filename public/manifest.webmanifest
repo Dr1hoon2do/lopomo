@@ -8,6 +8,14 @@
   "display": "standalone",
   "background_color": "#4a746c",
   "theme_color": "#f7f8f5",
+  "share_target": {
+    "action": "./share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [{ "name": "files", "accept": ["*/*", "application/octet-stream", "application/zip", ".fbx", ".glb", ".gltf", ".obj", ".mtl", ".stl", ".zip", ".json"] }]
+    }
+  },
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },

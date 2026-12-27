@@ -811,5 +811,16 @@ try {
   fail('자동 저장본을 읽지 못했습니다. 이번 작업은 프로젝트 저장으로 남겨 주세요', e);
 }
 
+/** 폰의 파일 앱에서 공유로 보낸 파일을 연다. 선택 창에 파일이 안 보여도 쓸 수 있는 길이다 */
+async function takeShared(): Promise<void> {
+  history.replaceState(null, '', './'); // 새로 열려도 다시 불러오지 않게
+  const box = await caches.open('shared-lopomo');
+  const files = await Promise.all((await box.keys()).map(async (k) => new File([await (await box.match(k))!.blob()], decodeURIComponent(k.url.split('/').pop()!))));
+  await caches.delete('shared-lopomo');
+  if (!files.length) throw new Error('받은 파일이 없습니다');
+  await openFiles(files);
+}
+if (new URLSearchParams(location.search).has('shared')) await takeShared().catch((e) => fail('공유한 파일을 열지 못했습니다', e));
+
 // 저장 공간이 모자랄 때 브라우저가 자동 저장본을 먼저 지우지 않게 부탁한다
 if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.();

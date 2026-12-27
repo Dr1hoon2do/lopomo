@@ -30,7 +30,21 @@ self.addEventListener('activate', (e) => {
   })());
 });
 
+/** 다른 앱에서 공유로 받은 파일을 잠시 두고 앱을 연다. 앱이 읽고 지운다 (main.ts 의 takeShared) */
+async function receive(request) {
+  try {
+    const files = (await request.formData()).getAll('files');
+    await caches.delete('shared-lopomo');
+    const box = await caches.open('shared-lopomo');
+    await Promise.all(files.map((f, i) => box.put(`./shared/${i}/${encodeURIComponent(f.name)}`, new Response(f))));
+  } catch (e) {
+    console.error(e); // 받은 것이 없으면 앱이 알린다
+  }
+  return Response.redirect('./?shared', 303);
+}
+
 self.addEventListener('fetch', (e) => {
+  if (e.request.method === 'POST' && e.request.url === new URL('./share', self.registration.scope).href) return e.respondWith(receive(e.request));
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
   const key = e.request.mode === 'navigate' ? './' : e.request;
   e.respondWith(caches.open(CACHE).then(async (c) => (await c.match(key, { ignoreVary: true })) ?? fetch(e.request)));
