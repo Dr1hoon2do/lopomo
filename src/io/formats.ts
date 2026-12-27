@@ -46,7 +46,6 @@ const ext = (f: File): string => f.name.split('.').pop()!.toLowerCase();
 async function importFile(f: File, mtl: string, id: number): Promise<Obj[]> {
   const kind = ext(f);
   const name = f.name.replace(/\.[^.]+$/, '');
-  if (kind === 'mtl') return [];
   if (kind === 'obj') return fromObj(await f.text(), mtl, id, name);
   if (kind === 'glb' || kind === 'gltf') {
     const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
@@ -71,33 +70,88 @@ async function importFile(f: File, mtl: string, id: number): Promise<Obj[]> {
   throw new Error('불러올 수 없는 형식입니다. GLB, FBX, OBJ, STL 이나 이것들이 든 ZIP 을 골라 주세요');
 }
 
+/** 고른 파일과 그것이 있던 폴더. 색 파일(mtl)의 짝을 찾는 데 쓴다 */
+interface Source {
+  file: File;
+  dir: string;
+}
+export interface Imported {
+  /** 파일마다 하나씩 */
+  models: Obj[][];
+  /** 같은 모델의 다른 형식이거나 똑같은 파일이라 뺀 것의 수 */
+  skipped: number;
+  failed: { name: string; error: Error }[];
+}
+
 /** zip 이면 안에 든 모델 파일들로 바꾼다. 내려받은 모델은 zip 안에 zip 이 또 있기도 하다 */
-async function unpack(f: File): Promise<File[]> {
-  if (ext(f) !== 'zip') return [f];
+async function unpack({ file, dir }: Source): Promise<Source[]> {
+  if (ext(file) !== 'zip') return [{ file, dir }];
   const { unzipSync } = await import('three/examples/jsm/libs/fflate.module.js');
   let inside: Record<string, Uint8Array>;
   try {
     const wanted = (path: string): boolean => !path.startsWith('__MACOSX/') && /\.(glb|gltf|fbx|obj|mtl|stl|zip)$/i.test(path);
-    inside = unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: (x) => wanted(x.name) });
+    inside = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (x) => wanted(x.name) });
   } catch (e) {
-    throw new Error(`${f.name} 압축을 풀 수 없습니다`, { cause: e });
+    throw new Error(`${file.name} 압축을 풀 수 없습니다`, { cause: e });
   }
-  const files = Object.entries(inside).map(([path, data]) => new File([data as Uint8Array<ArrayBuffer>], path.split('/').pop()!));
+  const files = Object.entries(inside).map(([path, data]) => {
+    const name = path.split('/').pop()!;
+    return { file: new File([data as Uint8Array<ArrayBuffer>], name), dir: `${dir}${file.name}/${path.slice(0, -name.length)}` };
+  });
   return (await Promise.all(files.map(unpack))).flat();
 }
 
-/** 고른 파일들을 불러온다. mtl 은 함께 고른 obj 의 색으로 쓴다 */
-export async function importFiles(picked: File[], firstId: number): Promise<Obj[]> {
-  const files = (await Promise.all(picked.map(unpack))).flat();
-  const mtl = (await Promise.all(files.filter((f) => ext(f) === 'mtl').map((f) => f.text()))).join('\n');
-  const out: Obj[] = [];
-  for (const f of files) {
-    try {
-      out.push(...(await importFile(f, mtl, firstId + out.length)));
-    } catch (e) {
-      throw new Error(`${f.name} 파일을 읽을 수 없습니다 (${e instanceof Error ? e.message : String(e)})`, { cause: e });
-    }
+/** obj 가 가리키는 mtl. 재질 이름은 모델끼리 흔히 겹쳐서 아무 mtl 이나 섞으면 색이 바뀐다 */
+async function mtlFor(obj: Source, mtls: Source[]): Promise<string> {
+  const named = [...(await obj.file.text()).matchAll(/^\s*mtllib\s+(.+?)\s*$/gm)].map((m) => m[1].split(/[\\/]/).pop()!.toLowerCase());
+  const near = mtls.filter((m) => m.dir === obj.dir);
+  const own = [near, mtls].map((all) => all.filter((m) => named.includes(m.file.name.toLowerCase()))).find((all) => all.length);
+  return (await Promise.all((own ?? (near.length ? near : mtls)).map((m) => m.file.text()))).join('\n');
+}
+
+/** 같은 모델이 여러 형식으로 있으면 앞의 것을 쓴다. 다각형 면을 지키는 형식이 먼저다 */
+const PREFER = ['fbx', 'obj', 'glb', 'stl', 'gltf'];
+
+/** 고른 파일들을 불러온다. 몇 개가 깨졌어도 나머지는 연다. 하나도 못 열면 그 까닭을 던진다 */
+export async function importFiles(picked: File[], firstId: number, progress?: (done: number, all: number) => void): Promise<Imported> {
+  const out: Imported = { models: [], skipped: 0, failed: [] };
+  const failed = (name: string, e: unknown): void => void out.failed.push({ name, error: e as Error });
+  const sources: Source[] = [];
+  for (const file of picked)
+    await unpack({ file, dir: (file.webkitRelativePath ?? '').slice(0, -file.name.length) }).then((found) => sources.push(...found), (e) => failed(file.name, e));
+
+  const mtls = sources.filter((s) => ext(s.file) === 'mtl');
+  const sameName = new Map<string, Source[]>();
+  for (const s of sources) {
+    if (ext(s.file) === 'mtl') continue;
+    const key = s.file.name.replace(/\.[^.]+$/, '').toLowerCase();
+    const group = sameName.get(key) ?? [];
+    if (group.some((g) => ext(g.file) === ext(s.file) && g.file.size === s.file.size)) out.skipped++;
+    else sameName.set(key, [...group, s]);
   }
-  if (!out.length) throw new Error('파일 안에 모델이 없습니다');
+
+  let [id, done] = [firstId, 0];
+  for (const group of sameName.values()) {
+    progress?.(++done, sameName.size);
+    await new Promise((r) => setTimeout(r)); // 진행 상황이 그려질 틈
+    let used = '';
+    for (const kind of new Set([...PREFER, ...group.map((s) => ext(s.file))]))
+      for (const s of group.filter((g) => ext(g.file) === kind)) {
+        if (used && used !== kind) {
+          if (PREFER.includes(kind)) out.skipped++;
+          continue;
+        }
+        try {
+          const objects = await importFile(s.file, kind === 'obj' ? await mtlFor(s, mtls) : '', id);
+          if (!objects.length) throw new Error('파일 안에 모델이 없습니다');
+          out.models.push(objects);
+          id += objects.length;
+          used = kind;
+        } catch (e) {
+          failed(s.file.name, new Error(`${s.file.name} 파일을 읽을 수 없습니다 (${e instanceof Error ? e.message : String(e)})`, { cause: e }));
+        }
+      }
+  }
+  if (!out.models.length) throw out.failed[0]?.error ?? new Error('파일 안에 모델이 없습니다');
   return out;
 }

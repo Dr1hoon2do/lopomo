@@ -68,7 +68,7 @@ describe('부모와 자식', () => {
       expect(() => fromProject(toProject(replaceObj(body(), 1, patch as Partial<Obj>)))).toThrow();
     const wide = replaceObj(replaceObj(list, 1, { scale: [3, 1, 0.5], rot: [0.4, 0, 0.7] }), 3, { scale: [-0.5, 0.4, 0.3] });
     for (const format of ['glb', 'fbx'] as const) {
-      const back = await importFiles((await exportAs(format, wide, 'm')).map((f) => new File([f.data], f.name)), 20);
+      const back = (await importFiles((await exportAs(format, wide, 'm')).map((f) => new File([f.data], f.name)), 20)).models.flat();
       expect(back.length).toBe(5);
       for (const o of wide) {
         const b = get(back, o.name);

@@ -5,6 +5,7 @@ import { splitEdges, subdivideFaces } from './core/cut';
 import { removeElems } from './core/dissolve';
 import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh, type V3 } from './core/mesh';
 import { join } from './core/join';
+import { spread } from './core/layout';
 import { selectLoops } from './core/loop';
 import { mergeVerts } from './core/merge';
 import { combine, separate } from './core/combine';
@@ -385,9 +386,14 @@ async function openFiles(files: File[]): Promise<void> {
       store.commit({ objects, sel: new Set(), edit: null, elems: new Set() });
       toast('프로젝트를 열었습니다. 이전 작업은 실행 취소로 돌아갑니다.');
     } else {
-      const added = await importFiles(files, store.nextId());
+      const { models, skipped, failed } = await importFiles(files, 0, (n, all) => all > 1 && toast(`모델을 불러오는 중… ${n}/${all}`, false, 60000));
+      const first = store.nextId(); // 불러오는 사이에 오브젝트가 늘었을 수 있어 번호는 이제 정한다
+      const added = (models.length > 1 ? spread(models) : models[0]).map((o) => ({ ...o, id: o.id + first, parent: o.parent === undefined ? undefined : o.parent + first }));
       store.commit({ objects: [...store.state.objects, ...added], sel: new Set(added.map((o) => o.id)), edit: null, elems: new Set() });
-      toast(`오브젝트 ${added.length}개를 불러왔습니다.`);
+      const text = [models.length > 1 ? `모델 ${models.length}개를 불러왔습니다.` : `오브젝트 ${added.length}개를 불러왔습니다.`];
+      if (skipped) text.push(`이름이 같은 파일 ${skipped}개는 뺐습니다.`);
+      if (failed.length) text.push(`열지 못한 파일: ${failed.slice(0, 3).map((f) => f.name).join(', ')}${failed.length > 3 ? ` 외 ${failed.length - 3}개` : ''}`);
+      toast(text.join(' '), failed.length > 0, text.length > 1 ? 8000 : 3000);
     }
     view.frame();
   } catch (e) {
@@ -413,17 +419,17 @@ $('picker').addEventListener('cancel', () => {
 /** 선택 창에서 찾아 들어가는 대신 폴더째 받아 모델을 찾는다 */
 function openFolder(all: File[]): void {
   const models = all.filter((f) => /\.(glb|gltf|fbx|obj|stl|zip)$/i.test(f.name));
-  const path = (f: File): string => f.webkitRelativePath.slice(0, -f.name.length);
-  const load = (f: File): void => void openFiles([f, ...all.filter((x) => /\.mtl$/i.test(x.name) && /\.obj$/i.test(f.name) && path(x) === path(f))]);
+  const mtls = all.filter((f) => /\.mtl$/i.test(f.name));
+  const load = (picked: File[]): void => void openFiles([...picked, ...mtls]);
   if (!models.length) return toast('이 폴더에 모델 파일이 없습니다.', true);
-  if (models.length === 1) return load(models[0]);
+  if (models.length === 1) return load(models);
   $('found').replaceChildren(
-    ...models.map((f) => {
+    ...[models, ...models.map((f) => [f])].map((picked, i) => {
       const b = document.createElement('button');
-      b.textContent = f.name;
+      b.textContent = i ? picked[0].name : '전부 불러오기';
       b.onclick = () => {
         $('found').hidePopover();
-        load(f);
+        load(picked);
       };
       return b;
     }),
