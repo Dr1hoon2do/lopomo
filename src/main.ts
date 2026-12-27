@@ -395,22 +395,37 @@ async function openFiles(files: File[]): Promise<void> {
   }
 }
 
-async function choose(accept: string, multiple: boolean): Promise<void> {
-  // 안드로이드의 파일 입력은 카메라나 갤러리가 섞인 창을 띄워 모델 파일이 안 보일 수 있다. 파일 탐색기를 바로 여는 쪽을 먼저 쓴다
-  const { showOpenFilePicker: browse } = window as { showOpenFilePicker?: (o: { multiple: boolean }) => Promise<{ getFile(): Promise<File> }[]> };
-  if (touchFirst && browse)
-    try {
-      const picked = await browse.call(window, { multiple });
-      return void openFiles(await Promise.all(picked.map((h) => h.getFile())));
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return; // 고르지 않고 닫았다
-    }
+function choose(accept: string, multiple: boolean, folder = false): void {
   const picker = $<HTMLInputElement>('picker');
   // 휴대폰은 fbx, glb 같은 확장자를 몰라서 고를 수 없게 흐려 놓는다. 가리지 않고 받아 열 때 확인한다
-  Object.assign(picker, { accept: touchFirst ? '' : accept, multiple, value: '' });
+  Object.assign(picker, { accept: touchFirst || folder ? '' : accept, multiple, webkitdirectory: folder, value: '' });
   picker.click();
 }
-$<HTMLInputElement>('picker').onchange = (e) => void openFiles([...(e.target as HTMLInputElement).files!]);
+$<HTMLInputElement>('picker').onchange = (e) => {
+  const { files, webkitdirectory } = e.target as HTMLInputElement;
+  if (webkitdirectory) openFolder([...files!]);
+  else void openFiles([...files!]);
+};
+/** 안드로이드의 파일 선택 창은 압축을 풀어 생긴 fbx 를 빠뜨리기도 한다. 폴더째 받아 직접 찾는다 */
+function openFolder(all: File[]): void {
+  const models = all.filter((f) => /\.(glb|gltf|fbx|obj|stl|zip)$/i.test(f.name));
+  const path = (f: File): string => f.webkitRelativePath.slice(0, -f.name.length);
+  const load = (f: File): void => void openFiles([f, ...all.filter((x) => /\.mtl$/i.test(x.name) && /\.obj$/i.test(f.name) && path(x) === path(f))]);
+  if (!models.length) return toast('이 폴더에 모델 파일이 없습니다.', true);
+  if (models.length === 1) return load(models[0]);
+  $('found').replaceChildren(
+    ...models.map((f) => {
+      const b = document.createElement('button');
+      b.textContent = f.name;
+      b.onclick = () => {
+        $('found').hidePopover();
+        load(f);
+      };
+      return b;
+    }),
+  );
+  $('found').showPopover();
+}
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => {
   e.preventDefault();
@@ -437,9 +452,10 @@ const COMMANDS: Record<string, () => void> = {
     store.commit({ objects: [], sel: new Set(), edit: null, elems: new Set() });
     toast('새로 시작합니다. 이전 작업은 실행 취소로 돌아갑니다.');
   },
-  open: () => void choose('.json', false),
+  open: () => choose('.json', false),
   save: () => void saveProject(),
-  import: () => void choose(IMPORT_TYPES, true),
+  import: () => choose(IMPORT_TYPES, true),
+  'import-dir': () => choose('', true, true),
   'export-glb': () => void exportModel('glb'),
   'export-fbx': () => void exportModel('fbx'),
   'export-obj': () => void exportModel('obj'),

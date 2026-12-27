@@ -63,12 +63,14 @@
       <button data-cmd="save">프로젝트 저장 <kbd>Ctrl S</kbd></button>
       <hr />
       <button data-cmd="import">모델 불러오기</button>
+      <button data-cmd="import-dir">폴더에서 모델 찾기</button>
       <hr />
       <button data-cmd="export-glb">GLB로 내보내기</button>
       <button data-cmd="export-fbx">FBX로 내보내기</button>
       <button data-cmd="export-obj">OBJ로 내보내기</button>
       <button data-cmd="export-stl">STL로 내보내기</button>
     </div>
+    <div popover id="found" class="menu"></div>
     <div popover id="add-menu" class="menu">
       <label>둘레 면 수 <input id="sides" type="number" min="3" max="64" value="8" /></label>
       <hr />
