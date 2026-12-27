@@ -395,7 +395,16 @@ async function openFiles(files: File[]): Promise<void> {
   }
 }
 
-function choose(accept: string, multiple: boolean): void {
+async function choose(accept: string, multiple: boolean): Promise<void> {
+  // 안드로이드의 파일 입력은 카메라나 갤러리가 섞인 창을 띄워 모델 파일이 안 보일 수 있다. 파일 탐색기를 바로 여는 쪽을 먼저 쓴다
+  const { showOpenFilePicker: browse } = window as { showOpenFilePicker?: (o: { multiple: boolean }) => Promise<{ getFile(): Promise<File> }[]> };
+  if (touchFirst && browse)
+    try {
+      const picked = await browse.call(window, { multiple });
+      return void openFiles(await Promise.all(picked.map((h) => h.getFile())));
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return; // 고르지 않고 닫았다
+    }
   const picker = $<HTMLInputElement>('picker');
   // 휴대폰은 fbx, glb 같은 확장자를 몰라서 고를 수 없게 흐려 놓는다. 가리지 않고 받아 열 때 확인한다
   Object.assign(picker, { accept: touchFirst ? '' : accept, multiple, value: '' });
@@ -428,9 +437,9 @@ const COMMANDS: Record<string, () => void> = {
     store.commit({ objects: [], sel: new Set(), edit: null, elems: new Set() });
     toast('새로 시작합니다. 이전 작업은 실행 취소로 돌아갑니다.');
   },
-  open: () => choose('.json', false),
+  open: () => void choose('.json', false),
   save: () => void saveProject(),
-  import: () => choose(IMPORT_TYPES, true),
+  import: () => void choose(IMPORT_TYPES, true),
   'export-glb': () => void exportModel('glb'),
   'export-fbx': () => void exportModel('fbx'),
   'export-obj': () => void exportModel('obj'),
