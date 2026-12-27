@@ -187,7 +187,7 @@ export class Modal {
       }
     }
     this.onStatus(text);
-    this.store.preview(applyDelta(this.base, this.origin, d, this.store.sym));
+    this.store.preview(applyDelta(this.base, this.origin, d, this.store.sym, this.store.origin));
   }
 
   /** 마우스가 축을 따라 움직인 거리 */

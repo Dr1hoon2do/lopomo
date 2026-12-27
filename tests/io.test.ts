@@ -8,18 +8,6 @@ import { fromObj } from '../src/io/obj';
 import { fromProject, toProject } from '../src/io/project';
 import { isClosed, volume } from './helpers';
 
-// Node 에 없고 GLTFExporter 가 쓰는 브라우저 기능
-(globalThis as { FileReader?: unknown }).FileReader ??= class {
-  result: ArrayBuffer | null = null;
-  onloadend?: () => void;
-  readAsArrayBuffer(b: Blob): void {
-    void b.arrayBuffer().then((r) => {
-      this.result = r;
-      this.onloadend?.();
-    });
-  }
-};
-
 const COLORS = [0x336699, 0xc8402f, 0xffffff, 0x112233, 0x808080, 0xffc93c];
 const cube = PRIMITIVES.cube.make(0, 0);
 cube.faces.forEach((f, i) => (f.color = COLORS[i]));

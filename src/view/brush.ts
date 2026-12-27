@@ -7,7 +7,7 @@ import { grab, neighbors, smooth, weightsAround, type Weights } from '../core/br
 import { loopCutSym } from '../core/cut';
 import type { Mesh } from '../core/mesh';
 import { replaceObj, type Obj, type State, type Store } from '../core/store';
-import { objMatrix } from '../core/transform';
+import { objMatrix } from '../core/tree';
 import type { View } from './view';
 
 export type Tool = 'grab' | 'smooth' | 'cut';

@@ -5,7 +5,7 @@
 import { Matrix3, Vector3 } from 'three';
 import { compact, faceNormal, type V3 } from '../core/mesh';
 import type { Obj } from '../core/store';
-import { objMatrix } from '../core/transform';
+import { objMatrix } from '../core/tree';
 import { colorName } from './geometry';
 
 const num = (n: number): string => String(+n.toFixed(6));

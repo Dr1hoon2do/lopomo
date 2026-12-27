@@ -1,6 +1,7 @@
 /** 편집 상태와 실행 취소. 상태는 불변이라 기록은 참조만 쌓는다 */
 import type { ElemMode, Elems, Mesh, V3 } from './mesh';
 import { twins, type Axes } from './mirror';
+import { syncPairs } from './pair';
 
 export interface Obj {
   id: number;
@@ -12,6 +13,10 @@ export interface Obj {
   mesh: Mesh;
   /** 화면에서 숨겼다. 숨긴 것은 선택할 수 없다 */
   hidden?: boolean;
+  /** 부모의 id. 부모가 움직이면 따라간다 */
+  parent?: number;
+  /** 함께 바뀌는 짝. id 가 같은 것끼리 짝이고 side 는 뒤집힌 축이다 */
+  pair?: { id: number; side: Axes };
 }
 
 export interface State {
@@ -30,6 +35,8 @@ export class Store {
   state: State = { objects: [], sel: new Set(), edit: null, mode: 'face', elems: new Set() };
   /** 편집할 때 건너편도 함께 바꿀 축들. 도구 설정이라 실행 취소에 들어가지 않는다 */
   sym: Axes = [];
+  /** 켜면 이동할 때 모양은 두고 회전 중심만 옮긴다 */
+  origin = false;
   private history: State[] = [this.state];
   private at = 0;
   private readonly listeners: ((saved: boolean) => void)[] = [];
@@ -45,14 +52,19 @@ export class Store {
 
   /** 선택·모드처럼 실행 취소 단계를 만들지 않는 변경 */
   select(patch: Partial<Omit<State, 'objects'>>): void {
+    if (patch.sel || patch.edit !== undefined) this.origin = false; // 켜 둔 것을 잊고 다른 것을 옮기지 않게 한다
     this.state = this.history[this.at] = { ...this.state, ...patch };
     this.emit(false);
   }
 
   /** 끌고 있는 동안의 임시 모습. commit 이나 revert 로 끝낸다 */
   preview(state: State): void {
-    this.state = state;
+    this.state = this.paired(state);
     this.emit(false);
+  }
+  private paired(s: State): State {
+    const objects = syncPairs(this.history[this.at].objects, s);
+    return objects === s.objects ? s : { ...s, objects };
   }
 
   revert(): void {
@@ -60,7 +72,8 @@ export class Store {
   }
 
   commit(patch: Partial<State>): void {
-    this.state = { ...this.state, ...patch };
+    if (patch.sel || patch.edit !== undefined) this.origin = false;
+    this.state = this.paired({ ...this.state, ...patch });
     this.history.length = this.at + 1;
     this.history.push(this.state);
     if (this.history.length > LIMIT) this.history.shift();

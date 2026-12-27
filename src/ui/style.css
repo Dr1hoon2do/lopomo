@@ -184,20 +184,25 @@ footer:has(.live) { background: var(--pick); color: var(--on-pick); font-weight:
 
 aside { grid-area: sheet; display: none; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 /* 입력 중인 칸이 배치가 바뀌며 숨으면 키보드가 닫힌다 */
-body[data-sheet] aside, aside:has(input:focus), aside section:has(input:focus) { display: block; }
+body[data-sheet] aside, aside:has(input:focus, select:focus), aside section:has(input:focus, select:focus) { display: block; }
 section { display: none; padding: 12px; }
 section h2 { display: none; }
 body[data-sheet='list'] section[data-sheet='list'], body[data-sheet='props'] section[data-sheet='props'], body[data-sheet='color'] section[data-sheet='color'] { display: block; }
 #outliner { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
-#outliner li { display: flex; gap: 2px; }
+#outliner li { display: flex; gap: 2px; padding-left: calc(var(--depth) * 16px); }
+#pair { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+#pair span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pair button { flex: none; background: var(--well); }
+.name + .name { margin-top: 6px; }
+#parent { width: 100%; min-width: 0; height: 42px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; font-size: 16px; }
 #outliner button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .name { display: grid; grid-template-columns: 38px 1fr; align-items: center; gap: 6px; }
 #numbers { display: grid; grid-template-columns: 38px repeat(3, 1fr); align-items: center; gap: 6px; margin-top: 6px; }
 #numbers b { font-size: 13px; text-align: center; }
-#spin { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
-#spin label { grid-column: 1 / -1; margin: 0; }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.trio > :first-child { grid-column: 1 / -1; margin: 0; }
 #spin input { width: 76px; margin-left: 6px; }
-#spin button { padding: 0 4px; background: var(--well); }
+.trio button:not([aria-pressed='true']) { padding: 0 4px; background: var(--well); }
 #stats { margin: 10px 0 0; font-size: 13px; color: var(--soft); }
 #palette { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
 #palette button { min-height: 40px; padding: 0; border-radius: 5px; background: var(--c); }

@@ -1,8 +1,10 @@
 /** 패널과 버튼을 상태에 맞춘다 */
 import { MathUtils } from 'three';
 import type { V3 } from '../core/mesh';
+import { matesOf } from '../core/pair';
 import { replaceObj, type Obj, type Store } from '../core/store';
 import { nonZero } from '../core/transform';
+import { outline, place, withChildren } from '../core/tree';
 import type { Brush } from '../view/brush';
 import type { View } from '../view/view';
 
@@ -82,7 +84,7 @@ export class Panels {
     if (!o || !Number.isFinite(value)) return this.sync();
     const v = [...o[key]] as V3;
     v[i] = key === 'rot' ? MathUtils.degToRad(value) : key === 'scale' ? nonZero(value) : value;
-    this.store.commit({ objects: replaceObj(this.store.state.objects, o.id, { [key]: v }) });
+    this.store.commit({ objects: place(this.store.state.objects, new Map([[o.id, { ...o, [key]: v }]])) });
   }
 
   sync(): void {
@@ -102,6 +104,10 @@ export class Panels {
     disable('symmetrize', !o);
     for (const c of 'xyz') disable(`spin-${c}`, !o);
     disable('mirror-copy', editing || !s.sel.size);
+    press('origin-move', this.store.origin);
+    disable('origin-move', editing || !o);
+    disable('origin-mid', !o);
+    disable('origin-pick', !editing || !s.elems.size);
     const brushing = this.brush.active;
     document.body.classList.toggle('brushing', brushing);
     press('brush', brushing);
@@ -114,7 +120,9 @@ export class Panels {
     press('box', this.box);
     press('snap', this.snap);
     for (const el of document.querySelectorAll<HTMLElement>('[data-cmd=extrude], [data-cmd=loop], #refine')) el.hidden = !editing;
-    document.querySelector<HTMLElement>('[data-cmd=duplicate]')!.hidden = editing;
+    for (const el of document.querySelectorAll<HTMLElement>('[data-cmd=duplicate], [data-cmd=combine]')) el.hidden = editing;
+    disable('combine', editing || s.sel.size < 2);
+    disable('separate', !editing || !s.elems.size);
     disable('undo', !this.store.canUndo);
     disable('redo', !this.store.canRedo);
     const chosen = editing ? s.elems.size : s.sel.size;
@@ -144,13 +152,24 @@ export class Panels {
   private listObjects(): void {
     const s = this.store.state;
     // 이름과 선택이 그대로면 그대로 둔다 (끄는 동안 매번 다시 만들지 않는다)
-    const same = this.shownSel === s.sel && this.shown?.length === s.objects.length && this.shown.every((o, i) => o.id === s.objects[i].id && o.name === s.objects[i].name && o.hidden === s.objects[i].hidden);
+    const same = this.shownSel === s.sel && this.shown?.length === s.objects.length && this.shown.every((o, i) => o.id === s.objects[i].id && o.name === s.objects[i].name && o.hidden === s.objects[i].hidden && o.parent === s.objects[i].parent && o.pair === s.objects[i].pair);
     this.shown = s.objects;
     this.shownSel = s.sel;
+    const rows = outline(s.objects);
     if (same) return;
+    const o = this.store.active;
+    const mates = o ? matesOf(s.objects, o) : [];
+    $('pair').hidden = !mates.length;
+    $('pair').querySelector('span')!.textContent = `짝: ${mates.map((m) => m.name).join(', ')}`;
+    const inside = new Set(withChildren(s.objects, s.sel)); // 자기 자식은 부모가 될 수 없다
+    const parent = $<HTMLSelectElement>('parent');
+    parent.disabled = !o;
+    parent.replaceChildren(new Option('없음', ''), ...rows.filter((r) => !inside.has(r.o)).map((r) => new Option(r.o.name, String(r.o.id))));
+    parent.value = String(o?.parent ?? '');
     $('outliner').replaceChildren(
-      ...s.objects.map((o) => {
+      ...rows.map(({ o, depth }, row) => {
         const li = document.createElement('li');
+        li.style.setProperty('--depth', String(Math.min(depth, 6)));
         const b = Object.assign(document.createElement('button'), { textContent: o.name });
         b.ariaPressed = String(s.sel.has(o.id));
         b.disabled = !!o.hidden;
@@ -160,13 +179,13 @@ export class Panels {
           if (add && s.sel.has(o.id)) sel.delete(o.id);
           else sel.add(o.id);
           this.store.select({ sel, edit: null, elems: new Set() });
-          ($('outliner').children[s.objects.indexOf(o)].firstChild as HTMLElement).focus();
+          ($('outliner').children[row].firstChild as HTMLElement).focus();
         };
         const eye = Object.assign(document.createElement('button'), { ariaLabel: `${o.name} ${o.hidden ? '보이기' : '숨기기'}`, title: o.hidden ? '보이기' : '숨기기' });
         eye.append(icon(o.hidden ? 'hidden' : 'view'));
         eye.onclick = () => {
           this.store.setHidden(o.id, !o.hidden);
-          ($('outliner').children[s.objects.indexOf(o)].lastChild as HTMLElement).focus();
+          ($('outliner').children[row].lastChild as HTMLElement).focus();
         };
         li.append(b, eye);
         return li;

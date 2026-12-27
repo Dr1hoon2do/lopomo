@@ -1,5 +1,5 @@
 /** 시작점: 화면·패널·입력을 묶고 명령을 실행한다 */
-import { Matrix3, MathUtils, TOUCH, Vector2, Vector3 } from 'three';
+import { Box3, Matrix3, MathUtils, TOUCH, Vector2, Vector3 } from 'three';
 import { bevel } from './core/bevel';
 import { subdivideFaces } from './core/cut';
 import { removeElems } from './core/dissolve';
@@ -7,10 +7,13 @@ import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, ex
 import { join } from './core/join';
 import { selectLoops } from './core/loop';
 import { mergeVerts } from './core/merge';
-import { isSymmetric, lead, mirrorObj, pairExtruded, symmetrize, twins, type Axes, type Axis } from './core/mirror';
+import { combine, separate } from './core/combine';
+import { isSymmetric, lead, pairExtruded, symmetrize, twins, type Axes, type Axis } from './core/mirror';
+import { matesOf, mirrorCopy, moveOrigin, setParent } from './core/pair';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
-import { applyDelta, objMatrix, spin } from './core/transform';
+import { applyDelta, pivotOf, spin } from './core/transform';
+import { copyTree, objMatrix, removeObjs, tops } from './core/tree';
 import { loadAuto, saveAuto } from './io/autosave';
 import { exportAs, IMPORT_TYPES, importFiles, type ExportFormat } from './io/formats';
 import { fromProject, toProject } from './io/project';
@@ -55,6 +58,7 @@ function showStatus(): void {
   const kind = { vert: '점', edge: '선', face: '면' }[s.mode];
   $('status').textContent =
     brush.active ? modalText ?? HINTS[brush.tool]
+    : store.origin && modalText === null ? '회전 중심 옮기는 중'
     : touchFirst ? modalText ?? (s.edit !== null ? `${kind} ${s.elems.size}개` : s.sel.size ? `${s.sel.size}개 선택` : '')
     : modalText !== null ? `${modalText}    X Y Z 축 고정, 숫자 입력, Ctrl 눈금 맞춤, 클릭 확정, Esc 취소`
     : s.edit !== null ? `${kind} ${s.elems.size}개 선택. G 이동, R 회전, S 크기, E 돌출, X 삭제, Tab 편집 끝내기`
@@ -237,9 +241,9 @@ function extrude(): void {
 function duplicate(): void {
   const s = store.state;
   if (s.edit !== null || !s.sel.size) return;
-  const first = store.nextId();
-  const copies = s.objects.filter((o) => s.sel.has(o.id)).map((o, i) => ({ ...o, id: first + i, name: `${o.name} 복사` }));
-  modal.start('move', { ...s, objects: [...s.objects, ...copies], sel: new Set(copies.map((o) => o.id)) });
+  const { copies, top } = copyTree(s.objects, s.sel, store.nextId());
+  store.origin = false;
+  modal.start('move', { ...s, objects: [...s.objects, ...copies], sel: top });
 }
 
 const SIDES = ['오른쪽', '위쪽', '앞쪽'];
@@ -267,18 +271,51 @@ function makeSymmetric(): void {
   toast(`${from} 모양을 반대쪽에 그대로 옮겼습니다.`);
 }
 
-function mirrorCopy(): void {
+function mirrorPicked(): void {
   const s = store.state;
-  const made = s.objects.filter((o) => s.sel.has(o.id)).flatMap((o) => {
-    const all = [o];
-    // 거울 위에 있으면 복제해도 겹치므로 그 축은 건너뛴다
-    for (const axis of symAxes()) if (Math.abs(o.pos[axis]) > 1e-4) all.push(...all.map((x) => mirrorObj(x, axis)));
-    return all.slice(1);
-  });
-  if (!made.length) return toast('가운데에 있으면 복제해도 겹칩니다. 먼저 옆으로 옮기세요.');
-  const first = store.nextId();
-  const copies = made.map((o, i) => ({ ...o, id: first + i, name: `${o.name} 대칭` }));
-  store.commit({ objects: [...s.objects, ...copies], sel: new Set(copies.map((o) => o.id)) });
+  const { objects, made, had } = mirrorCopy(s.objects, s.sel, symAxes());
+  if (made.size) store.commit({ objects, sel: made });
+  else toast(had ? '이미 건너편에 짝이 있습니다.' : '가운데에 있으면 복제해도 겹칩니다. 먼저 옆으로 옮기세요.');
+}
+
+function unpair(): void {
+  const s = store.state;
+  store.commit({ objects: s.objects.map((o) => (s.sel.has(o.id) ? { ...o, pair: undefined } : o)) });
+}
+
+function combinePicked(): void {
+  const s = store.state;
+  const into = store.active;
+  if (s.edit !== null || !into || s.sel.size < 2) return;
+  const cut = s.objects.some((o) => s.sel.has(o.id) && matesOf(s.objects, o).length);
+  store.commit({ objects: combine(s.objects, s.sel, into.id), sel: new Set([into.id]) });
+  toast(`${s.sel.size}개를 하나로 합쳤습니다.${cut ? ' 짝 연결은 끊었습니다.' : ''}`);
+}
+
+function separatePicked(): void {
+  const s = store.state;
+  const o = store.editing;
+  if (!o || !s.elems.size) return;
+  const picked = convertElems(o.mesh, s.mode, 'face', s.elems);
+  if (!picked.size) return toast('떼어낼 면을 고르세요.');
+  const faces = store.withTwins(o.mesh, 'face', picked);
+  if (faces.size === o.mesh.faces.length) return toast('전체를 떼어낼 수는 없습니다. 일부만 고르세요.');
+  const id = store.nextId();
+  const cut = matesOf(s.objects, o).length > 0;
+  store.commit({ objects: separate(s.objects, o.id, faces, id), sel: new Set([id]), edit: null, elems: new Set() });
+  toast(`따로 떼어 ${o.name}에 붙여 두었습니다.${cut ? ' 짝 연결은 끊었습니다.' : ''}`);
+}
+
+/** 회전 중심을 모양의 한가운데나 편집에서 고른 곳으로 */
+function originTo(picked: boolean): void {
+  const s = store.state;
+  const list = store.editing ? [store.editing] : tops(s.objects, s.sel);
+  let { objects } = s;
+  for (const o of list) {
+    const at = picked ? pivotOf(s) : new Box3().setFromPoints(o.mesh.verts.map((v) => new Vector3(...v))).getCenter(new Vector3()).applyMatrix4(objMatrix(o));
+    if (at) objects = moveOrigin(objects, o.id, at.toArray());
+  }
+  if (objects !== s.objects) store.commit({ objects });
 }
 
 function spinShape(axis: Axis): void {
@@ -292,14 +329,14 @@ function remove(): void {
   const s = store.state;
   const o = store.editing;
   if (!o) {
-    if (s.sel.size) store.commit({ objects: s.objects.filter((x) => !s.sel.has(x.id)), sel: new Set() });
+    if (s.sel.size) store.commit({ objects: removeObjs(s.objects, s.sel), sel: new Set() });
     return;
   }
   if (!s.elems.size) return;
   const mesh = removeElems(o.mesh, s.mode, store.withTwins(o.mesh, s.mode, s.elems));
   if (s.mode === 'edge' && mesh.faces.length === o.mesh.faces.length) return toast('이 선들은 지우면 면이 이어지지 않아서 그대로 두었습니다. 조금씩 나눠서 지워 보세요.');
   if (mesh.faces.length) store.commit({ objects: replaceObj(s.objects, o.id, { mesh }), elems: new Set() });
-  else store.commit({ objects: s.objects.filter((x) => x.id !== o.id), sel: new Set(), edit: null, elems: new Set() });
+  else store.commit({ objects: removeObjs(s.objects, new Set([o.id])), sel: new Set(), edit: null, elems: new Set() });
 }
 
 function selectAll(on: boolean): void {
@@ -362,9 +399,11 @@ addEventListener('drop', (e) => {
 });
 
 function setTool(mode: 'translate' | 'rotate' | 'scale'): void {
+  if (mode !== 'translate') store.origin = false; // 중심은 옮기기만 한다
   view.gizmo.setMode(mode);
   view.sync(store.state, store.sym);
   panels.sync();
+  showStatus();
 }
 
 const COMMANDS: Record<string, () => void> = {
@@ -413,7 +452,19 @@ const COMMANDS: Record<string, () => void> = {
   'spin-y': () => spinShape(1),
   'spin-z': () => spinShape(2),
   symmetrize: makeSymmetric,
-  'mirror-copy': mirrorCopy,
+  'mirror-copy': mirrorPicked,
+  unpair,
+  combine: combinePicked,
+  separate: separatePicked,
+  'origin-move': () => {
+    const on = !store.origin;
+    setTool('translate');
+    store.origin = on;
+    panels.sync();
+    showStatus();
+  },
+  'origin-mid': () => originTo(false),
+  'origin-pick': () => originTo(true),
   brush: toggleBrush,
   'brush-grab': () => setBrush('grab'),
   'brush-smooth': () => setBrush('smooth'),
@@ -476,6 +527,11 @@ for (const pop of document.querySelectorAll<HTMLElement>('[popover]')) {
 
 for (const b of document.querySelectorAll<HTMLElement>('[data-modal]')) b.onclick = () => modal.key({ code: b.dataset.modal!, key: '', ctrlKey: false, metaKey: false });
 
+$<HTMLSelectElement>('parent').onchange = (e) => {
+  const { value } = e.target as HTMLSelectElement;
+  store.commit({ objects: setParent(store.state.objects, store.state.sel, value ? +value : undefined) });
+};
+
 // 좁은 화면에서는 패널을 하나씩 아래 시트로 연다
 const tabs = [...document.querySelectorAll<HTMLElement>('[data-tab]')];
 for (const b of tabs)
@@ -497,12 +553,16 @@ size.onchange = () => brush.showRing(null);
 // ── 키보드 ─────────────────────────────────────────────────
 // 한글 입력 상태에서도 되도록 글자(key)가 아니라 자리(code)로 본다
 
+const startModal = (kind: 'turn' | 'scale'): void => {
+  store.origin = false;
+  modal.start(kind);
+};
 const KEYS: Record<string, () => void> = {
   Digit1: COMMANDS.vert, Digit2: COMMANDS.edge, Digit3: COMMANDS.face, Digit4: COMMANDS.brush,
   Numpad1: COMMANDS.front, Numpad3: COMMANDS.right, Numpad7: COMMANDS.top,
-  KeyG: () => modal.start('move'), KeyR: () => modal.start('turn'), KeyS: () => modal.start('scale'),
+  KeyG: () => modal.start('move'), KeyR: () => startModal('turn'), KeyS: () => startModal('scale'),
   KeyE: extrude, KeyX: remove, Delete: remove, KeyF: COMMANDS.frame, KeyA: () => selectAll(true),
-  KeyM: merge, KeyJ: joinPicked, KeyL: pickLoop, 'Ctrl+KeyB': bevelPicked, 'Shift+KeyD': duplicate, 'Alt+KeyA': () => selectAll(false), 'Alt+KeyZ': COMMANDS.xray,
+  KeyM: merge, KeyJ: joinPicked, KeyL: pickLoop, KeyP: separatePicked, 'Ctrl+KeyJ': combinePicked, 'Ctrl+KeyB': bevelPicked, 'Shift+KeyD': duplicate, 'Alt+KeyA': () => selectAll(false), 'Alt+KeyZ': COMMANDS.xray,
   'Ctrl+KeyZ': COMMANDS.undo, 'Ctrl+Shift+KeyZ': COMMANDS.redo, 'Ctrl+KeyY': COMMANDS.redo,
   'Ctrl+KeyS': COMMANDS.save, 'Ctrl+KeyO': COMMANDS.open,
 };
@@ -513,7 +573,7 @@ addEventListener('keydown', (e) => {
   }
   if (view.gizmo.dragging || brush.busy) return;
   const target = e.target as HTMLElement;
-  if (target.matches('input') || document.querySelector(':popover-open')) return;
+  if (target.matches('input, select') || document.querySelector(':popover-open')) return;
   if (e.code === 'Tab') {
     // 키보드로 버튼 사이를 옮겨 다니는 중이면 Tab 을 뺏지 않는다
     if (e.shiftKey || (target !== document.body && target !== canvas)) return;
@@ -543,7 +603,7 @@ view.gizmo.addEventListener('objectChange', () => {
       move: view.pivot.position.clone().sub(startPos),
       turn: view.pivot.quaternion.clone().multiply(startQuat.clone().invert()),
       scale: view.pivot.scale.clone(),
-    }, store.sym),
+    }, store.sym, store.origin),
   );
 });
 view.gizmo.addEventListener('mouseUp', () => {

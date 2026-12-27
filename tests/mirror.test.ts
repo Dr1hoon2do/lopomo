@@ -6,7 +6,8 @@ import { allElems, edgeVerts, extrudeFaces, faceNormal, meshEdges, type Mesh, ty
 import { isSymmetric, mirrorObj, pairExtruded, pairsOf, symmetrize, twins, type Axes, type Axis } from '../src/core/mirror';
 import { PRIMITIVES } from '../src/core/primitives';
 import type { Obj, State } from '../src/core/store';
-import { applyDelta, objMatrix, pivotOf, spin } from '../src/core/transform';
+import { applyDelta, pivotOf, spin } from '../src/core/transform';
+import { objMatrix } from '../src/core/tree';
 import { isClosed, volume } from './helpers';
 
 const cube = (): Mesh => PRIMITIVES.cube.make(0, 0);

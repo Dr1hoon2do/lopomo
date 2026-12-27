@@ -8,7 +8,8 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { edgeVerts, elemVerts, faceEdges, meshEdges, type ElemMode, type Mesh } from '../core/mesh';
 import { twins, type Axes, type Axis } from '../core/mirror';
 import type { Obj, State } from '../core/store';
-import { objMatrix, pivotOf, selectedPoints } from '../core/transform';
+import { pivotOf, selectedPoints } from '../core/transform';
+import { objMatrix, tops, withChildren } from '../core/tree';
 import { flatGeometry } from '../io/geometry';
 
 const INK = 0x16302c;
@@ -256,8 +257,8 @@ export class View {
     this.pivot.position.copy(at);
     this.pivot.scale.set(1, 1, 1);
     this.pivot.rotation.set(0, 0, 0);
-    const only = s.edit === null && s.sel.size === 1 ? s.objects.find((o) => s.sel.has(o.id)) : undefined;
-    if (only && this.gizmo.mode === 'scale') this.pivot.rotation.set(...only.rot);
+    const [only, more] = s.edit === null ? tops(s.objects, s.sel) : [];
+    if (only && !more && this.gizmo.mode === 'scale') this.pivot.rotation.set(...only.rot);
     this.pivot.updateMatrixWorld();
     this.gizmo.attach(this.pivot);
   }
@@ -404,7 +405,7 @@ export class View {
     const box = new THREE.Box3();
     if (s.edit !== null) box.setFromPoints(selectedPoints(s));
     if (box.isEmpty()) {
-      const only = s.edit !== null ? [s.edit] : s.sel.size ? [...s.sel] : [...this.parts.keys()];
+      const only = s.edit !== null ? [s.edit] : s.sel.size ? withChildren(s.objects, s.sel).map((o) => o.id) : [...this.parts.keys()];
       for (const id of only) for (const p of this.worldVerts(s.objects.find((o) => o.id === id)!)) box.expandByPoint(p);
     }
     if (box.isEmpty()) return;

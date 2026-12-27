@@ -26,7 +26,14 @@ export function flatGeometry(m: Mesh, order = m.faces.map((_, i) => i)): { geo: 
 
 export const colorName = (c: number): string => `color_${c.toString(16).padStart(6, '0')}`;
 
-/** 내보낼 장면. 색 하나가 재질 하나가 되고, 재질은 오브젝트끼리 나눠 쓴다 */
+/** 크기를 점에 굽는다. 부모·자식을 겹쳐 놓을 때 부모의 크기가 자식을 비틀지 않게 한다 */
+const bakeScale = (o: Obj): Obj => ({
+  ...o,
+  scale: [1, 1, 1],
+  mesh: { verts: o.mesh.verts.map((v) => v.map((n, i) => n * o.scale[i]) as V3), faces: o.scale[0] * o.scale[1] * o.scale[2] < 0 ? o.mesh.faces.map((f) => ({ ...f, v: [...f.v].reverse() })) : o.mesh.faces },
+});
+
+/** 내보낼 장면. 부모·자식 관계를 지킨다. 색 하나가 재질 하나가 되고, 재질은 오브젝트끼리 나눠 쓴다 */
 export function toScene(objects: Obj[]): THREE.Scene {
   const scene = new THREE.Scene();
   const mats = new Map<number, THREE.MeshStandardMaterial>();
@@ -35,7 +42,9 @@ export function toScene(objects: Obj[]): THREE.Scene {
     if (!m) mats.set(c, (m = new THREE.MeshStandardMaterial({ name: colorName(c), color: c, roughness: 1, metalness: 0 })));
     return m;
   };
-  for (const o of objects) {
+  const nodes = new Map<number, THREE.Object3D>();
+  for (const raw of objects) {
+    const o = raw.parent !== undefined || objects.some((x) => x.parent === raw.id) ? bakeScale(raw) : raw;
     const colors = [...new Set(o.mesh.faces.map((f) => f.color))];
     const order = colors.flatMap((c) => o.mesh.faces.flatMap((f, i) => (f.color === c ? [i] : [])));
     const { geo, triFace } = flatGeometry(o.mesh, order);
@@ -51,7 +60,10 @@ export function toScene(objects: Obj[]): THREE.Scene {
     mesh.rotation.set(...o.rot);
     mesh.scale.set(...o.scale);
     scene.add(mesh);
+    nodes.set(o.id, mesh);
   }
+  scene.updateMatrixWorld(true);
+  for (const o of objects) if (o.parent !== undefined) nodes.get(o.parent)!.attach(nodes.get(o.id)!); // 자리를 지키며 옮겨 붙인다
   scene.updateMatrixWorld(true);
   return scene;
 }
@@ -107,7 +119,12 @@ export function fromScene(root: THREE.Object3D, firstId: number, fallbackName: s
       }
     }
   });
-  return [...groups]
-    .filter(([, g]) => g.weld.mesh.faces.length)
-    .map(([node, g], i) => ({ id: firstId + i, name: node.name || fallbackName, pos: g.origin.toArray(), rot: [0, 0, 0], scale: [1, 1, 1], mesh: compact(g.weld.mesh) }));
+  const found = [...groups].filter(([, g]) => g.weld.mesh.faces.length);
+  const ids = new Map(found.map(([node], i) => [node, firstId + i]));
+  const parentOf = (node: THREE.Object3D): number | undefined => {
+    let p = node.parent;
+    while (p && !ids.has(p)) p = p.parent;
+    return p ? ids.get(p) : undefined;
+  };
+  return found.map(([node, g], i) => ({ id: firstId + i, name: node.name || fallbackName, pos: g.origin.toArray(), rot: [0, 0, 0], scale: [1, 1, 1], mesh: compact(g.weld.mesh), parent: parentOf(node) }));
 }

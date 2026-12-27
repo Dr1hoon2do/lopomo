@@ -18,3 +18,15 @@ export function isClosed(m: Mesh): boolean {
     });
   return [...count.values()].every((d) => d.length === 2 && d[0] + d[1] === 0);
 }
+
+// Node 에 없고 GLTFExporter 가 쓰는 브라우저 기능
+(globalThis as { FileReader?: unknown }).FileReader ??= class {
+  result: ArrayBuffer | null = null;
+  onloadend?: () => void;
+  readAsArrayBuffer(b: Blob): void {
+    void b.arrayBuffer().then((r) => {
+      this.result = r;
+      this.onloadend?.();
+    });
+  }
+};
