@@ -406,7 +406,11 @@ $<HTMLInputElement>('picker').onchange = (e) => {
   if (webkitdirectory) openFolder([...files!]);
   else void openFiles([...files!]);
 };
-/** 안드로이드의 파일 선택 창은 압축을 풀어 생긴 fbx 를 빠뜨리기도 한다. 폴더째 받아 직접 찾는다 */
+// 안드로이드의 선택 창은 최근 날짜의 파일만 먼저 보여 준다. 압축을 푼 모델은 만든 날짜가 옛날이라 빠진다. 시작 위치는 웹에서 정할 수 없다
+$('picker').addEventListener('cancel', () => {
+  if (/Android/.test(navigator.userAgent)) toast('찾는 파일이 안 보였다면, 선택 창 왼쪽 위 ☰ 에서 다운로드를 눌러 보세요.', false, 8000);
+});
+/** 선택 창에서 찾아 들어가는 대신 폴더째 받아 모델을 찾는다 */
 function openFolder(all: File[]): void {
   const models = all.filter((f) => /\.(glb|gltf|fbx|obj|stl|zip)$/i.test(f.name));
   const path = (f: File): string => f.webkitRelativePath.slice(0, -f.name.length);
