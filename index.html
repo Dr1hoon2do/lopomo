@@ -90,12 +90,12 @@
       <button popovertarget="help">조작법</button>
     </div>
     <div popover id="refine-menu" class="menu">
-      <button data-cmd="join"><svg class="i"><use href="#i-join" /></svg>잇기 (선·면 만들기) <kbd>J</kbd></button>
-      <button data-cmd="point"><svg class="i"><use href="#i-point" /></svg>점 넣기 (선 가운데)</button>
+      <button data-cmd="join" data-for="vert edge"><svg class="i"><use href="#i-join" /></svg>잇기 (선·면 만들기) <kbd>J</kbd></button>
+      <button data-cmd="point" data-for="edge"><svg class="i"><use href="#i-point" /></svg>점 넣기 (선 가운데)</button>
       <button data-cmd="bevel"><svg class="i"><use href="#i-refine" /></svg>베벨 (모서리 깎기) <kbd>Ctrl B</kbd></button>
-      <button data-cmd="merge"><svg class="i"><use href="#i-merge" /></svg>병합 (한 점으로 모으기) <kbd>M</kbd></button>
-      <button data-cmd="subdivide"><svg class="i"><use href="#i-subdivide" /></svg>나누기 (면을 잘게)</button>
-      <button data-cmd="separate"><svg class="i"><use href="#i-separate" /></svg>분리 (따로 떼기) <kbd>P</kbd></button>
+      <button data-cmd="merge" data-for="vert face"><svg class="i"><use href="#i-merge" /></svg>병합 (한 점으로 모으기) <kbd>M</kbd></button>
+      <button data-cmd="subdivide" data-for="face"><svg class="i"><use href="#i-subdivide" /></svg>나누기 (면을 잘게)</button>
+      <button data-cmd="separate" data-for="face"><svg class="i"><use href="#i-separate" /></svg>분리 (따로 떼기) <kbd>P</kbd></button>
     </div>
     <div popover id="sym-menu" class="menu">
       <div class="group" role="group" aria-label="대칭 축">

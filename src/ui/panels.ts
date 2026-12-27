@@ -121,6 +121,7 @@ export class Panels {
     press('snap', this.snap);
     for (const el of document.querySelectorAll<HTMLElement>('[data-cmd=extrude], [data-cmd=loop], #refine')) el.hidden = !editing;
     for (const el of document.querySelectorAll<HTMLElement>('[data-cmd=duplicate], [data-cmd=combine]')) el.hidden = editing;
+    for (const el of document.querySelectorAll<HTMLElement>('[data-for]')) el.hidden = !el.dataset.for!.split(' ').includes(s.mode);
     disable('combine', editing || s.sel.size < 2);
     disable('separate', !editing || !s.elems.size);
     disable('undo', !this.store.canUndo);
