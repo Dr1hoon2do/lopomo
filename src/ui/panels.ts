@@ -131,6 +131,7 @@ export class Panels {
     disable('duplicate', editing || !chosen);
     disable('loop', !editing || !chosen);
     disable('bevel', !editing || !chosen);
+    disable('point', !editing || !chosen);
     disable('merge', !editing || !chosen);
     disable('delete', !chosen);
     $('empty').hidden = s.objects.length > 0;

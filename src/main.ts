@@ -1,7 +1,7 @@
 /** 시작점: 화면·패널·입력을 묶고 명령을 실행한다 */
 import { Box3, Matrix3, MathUtils, TOUCH, Vector2, Vector3 } from 'three';
 import { bevel } from './core/bevel';
-import { subdivideFaces } from './core/cut';
+import { splitEdges, subdivideFaces } from './core/cut';
 import { removeElems } from './core/dissolve';
 import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh, type V3 } from './core/mesh';
 import { join } from './core/join';
@@ -196,6 +196,16 @@ function joinPicked(): void {
   const mesh = join(o.mesh, s.mode, s.elems, store.sym);
   if (!mesh) return toast(s.elems.size === 1 ? '구멍 둘레의 선 하나, 또는 점을 둘 이상 고르세요.' : '여기는 이을 수 없습니다. 같은 면이나 같은 구멍에 있는 점, 또는 뚫린 곳의 선을 고르세요.');
   store.commit({ objects: replaceObj(s.objects, o.id, { mesh }) });
+}
+
+function addPoints(): void {
+  const s = store.state;
+  const o = store.editing;
+  if (!o || !s.elems.size) return;
+  const picked = convertElems(o.mesh, s.mode, 'edge', s.elems);
+  if (!picked.size) return toast('점을 넣을 선을 고르세요. 선으로 이어진 점 둘을 골라도 됩니다.');
+  const { mesh, made } = splitEdges(o.mesh, store.withTwins(o.mesh, 'edge', picked));
+  store.commit({ objects: replaceObj(s.objects, o.id, { mesh }), mode: 'vert', elems: new Set([...picked].map((k) => String(made.get(k)))) });
 }
 
 function pickLoop(): void {
@@ -473,6 +483,7 @@ const COMMANDS: Record<string, () => void> = {
   bevel: bevelPicked,
   merge,
   join: joinPicked,
+  point: addPoints,
   loop: pickLoop,
   extrude,
   duplicate,

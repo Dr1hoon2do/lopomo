@@ -116,3 +116,13 @@ export function loopCutSym(m: Mesh, key: string, t: number, sym: Axes): { mesh: 
   }
   return done;
 }
+
+/** 선마다 한가운데에 점을 넣는다. made: 선 → 새 점 */
+export function splitEdges(m: Mesh, edges: Elems): { mesh: Mesh; made: Map<string, number> } {
+  const verts = [...m.verts];
+  const made = new Map([...edges].map((k) => {
+    const [a, b] = edgeVerts(k);
+    return [k, verts.push(mix(m.verts[a], m.verts[b], 0.5)) - 1];
+  }));
+  return { mesh: { verts, faces: m.faces.map((f) => ({ ...f, v: insert(f, made) })) }, made };
+}
