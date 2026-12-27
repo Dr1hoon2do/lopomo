@@ -1,4 +1,5 @@
 import { Box3, Mesh as TMesh, Vector3 } from 'three';
+import { zipSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { describe, expect, it } from 'vitest';
 import { PRIMITIVES } from '../src/core/primitives';
 import type { Obj } from '../src/core/store';
@@ -66,5 +67,21 @@ describe('믿을 수 없는 파일', () => {
   it('모르는 형식과 빈 파일을 알린다', async () => {
     await expect(importFiles([new File(['x'], 'a.png')], 1)).rejects.toThrow('불러올 수 없는');
     await expect(importFiles([new File([''], 'a.obj')], 1)).rejects.toThrow('모델이 없습니다');
+  });
+});
+
+describe('zip 불러오기', () => {
+  const zip = (parts: Record<string, Uint8Array>, name = 'a.zip'): File => new File([zipSync(parts) as Uint8Array<ArrayBuffer>], name);
+  const bytes = async (d: BlobPart): Promise<Uint8Array> => new Uint8Array(await new Blob([d]).arrayBuffer());
+  it('폴더와 겹친 zip 속의 모델을 찾고 색과 상관없는 파일도 가린다', async () => {
+    const [obj, mtl] = await exportAs('obj', SCENE, 'model');
+    const inner = zipSync({ 'source/model.obj': await bytes(obj.data), 'source/model.mtl': await bytes(mtl.data) });
+    const back = await importFiles([zip({ 'x/inner.ZIP': inner, 'readme.txt': new Uint8Array(3), '__MACOSX/._model.obj': new Uint8Array(3) })], 1);
+    expect(back.map((o) => o.name)).toEqual(['Box', 'Mirror']);
+    expect(back[0].mesh.faces.map((f) => f.color)).toEqual(COLORS);
+  });
+  it('모델이 없거나 깨진 zip 은 이유를 알린다', async () => {
+    await expect(importFiles([zip({ 'a.txt': new Uint8Array(3) })], 1)).rejects.toThrow('모델이 없습니다');
+    await expect(importFiles([new File(['nope'], 'b.zip')], 1)).rejects.toThrow('압축을 풀 수 없습니다');
   });
 });
