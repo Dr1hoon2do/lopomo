@@ -1,7 +1,8 @@
+import { Euler, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { loopCut, subdivideFaces } from '../src/core/cut';
 import { selectLoops } from '../src/core/loop';
-import { allElems, edgeVerts, meshEdges, triangulate, type Mesh } from '../src/core/mesh';
+import { allElems, edgeKey, edgeVerts, meshEdges, triangulate, type Mesh, type V3 } from '../src/core/mesh';
 import { PRIMITIVES } from '../src/core/primitives';
 import { Store } from '../src/core/store';
 import { fromProject, toProject } from '../src/io/project';
@@ -41,6 +42,50 @@ describe('한 바퀴 선택', () => {
     const m = PRIMITIVES.cylinder.make(7, 0);
     expect(selectLoops(m, 'face', new Set(['0'])).size).toBe(7);
     expect(selectLoops(m, 'face', new Set(['7'])).size).toBe(1);
+  });
+});
+
+describe('반듯하지 않은 둘레', () => {
+  /** 층마다 점이 n 개인 다리. 무릎(1층)은 지그재그이고, merge 면 위에서 내려온 선 둘이 무릎의 한 점에서 만난다 */
+  const leg = (n: number, zig: number, merge: boolean, turn: V3 = [0, 0, 0]): { m: Mesh; ring: Set<string> } => {
+    const verts: V3[] = [];
+    const rows = [2.2, 1, 0, -0.4].map((y, r) => Array.from({ length: n + (merge && r === 0 ? 1 : 0) }, (_, i) => {
+      const w = ((merge && r === 0 ? Math.max(0, i - 0.5) : i) / n) * Math.PI * 2;
+      const up = r === 1 || r === 2 ? zig * (i % 3 === 0 ? 1 : i % 3 === 1 ? -0.4 : 0.3) : 0;
+      return verts.push(new Vector3(Math.sin(w) * 0.4, y + up, Math.cos(w) * 0.4).applyEuler(new Euler(...turn)).toArray()) - 1;
+    }));
+    const faces: Mesh['faces'] = [];
+    rows.slice(1).forEach((low, r) => {
+      const high = rows[r];
+      const off = high.length - n;
+      if (off) faces.push({ v: [low[0], high[1], high[0]], color: 0 });
+      for (let i = 0; i < n; i++) faces.push({ v: [low[i], low[(i + 1) % n], high[(i + 1 + off) % high.length], high[i + off]], color: 0 });
+    });
+    faces.push({ v: [...rows[3]].reverse(), color: 0 });
+    return { m: { verts, faces }, ring: new Set(rows[1].map((v, i) => edgeKey(v, rows[1][(i + 1) % n]))) };
+  };
+  for (const [name, turn] of [['선 다리', [0, 0, 0]], ['벌린 팔', [0, 0, Math.PI / 2]], ['비스듬한 팔', [0.4, 0.3, 0.9]]] as [string, V3][])
+    it(`${name}: 지그재그이고 삼각형이 끼어도 어느 선에서든 그 둘레만 고른다`, () => {
+      for (const n of [6, 8, 11])
+        for (const zig of [0, 0.05, 0.1])
+          for (const merge of [false, true]) {
+            const { m, ring } = leg(n, zig, merge, turn);
+            for (const k of ring) expect(selectLoops(m, 'edge', new Set([k])), `${n} ${zig} ${merge} ${k}`).toEqual(ring);
+          }
+    });
+  it('삼각형으로 쪼개진 모델과 점 하나를 골랐을 때도 된다', () => {
+    const { m, ring } = leg(8, 0.06, true);
+    for (const k of ring) expect(selectLoops(tris(m), 'edge', new Set([k]))).toEqual(ring);
+    expect(selectLoops(m, 'vert', new Set([edgeVerts([...ring][3])[0]].map(String))).size).toBe(8);
+  });
+  it('둘레가 없는 평평한 판에서는 고리를 지어내지 않는다', () => {
+    const m = split(split(split(PRIMITIVES.plane.make(0, 0))));
+    const bent = tris({ ...m, verts: m.verts.map(([x, , z], i) => [x, ((i * 7) % 5) * 0.01, z]) });
+    const rim = (k: string): boolean => bent.faces.filter((f) => edgeVerts(k).every((v) => f.v.includes(v))).length === 1;
+    for (const k of [...meshEdges(bent)].filter((k) => !rim(k))) {
+      const ends = [...selectLoops(bent, 'edge', new Set([k]))].flatMap(edgeVerts);
+      expect(ends.every((v) => ends.filter((w) => w === v).length === 2), k).toBe(false);
+    }
   });
 });
 
