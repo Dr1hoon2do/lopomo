@@ -151,6 +151,11 @@
       </div>
       <div class="row"><button data-act="pick"></button><button data-act="remove">지우기</button></div>
     </div>
+    <div popover="manual" id="reduce">
+      <header><h2>면 줄이기</h2><button type="button" popovertarget="reduce" popovertargetaction="hide">닫기</button></header>
+      <output></output>
+      <input type="range" min="0" max="1" step="0.005" value="1" aria-label="남길 면의 수" />
+    </div>
     <div popover id="help">
       <h2>아이콘</h2>
       <ul id="legend"></ul>
@@ -245,6 +250,7 @@
           <button data-cmd="spin-z">Z 기울이기</button>
         </div>
         <p id="stats"></p>
+        <button data-cmd="reduce">면 줄이기</button>
       </section>
       <section data-sheet="color">
         <h2>색</h2>

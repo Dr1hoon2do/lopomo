@@ -20,6 +20,8 @@ interface Part {
   src: Mesh;
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
   triFace: number[];
+  /** 모든 선. 고를 때마다 다시 만들지 않는다 */
+  edges?: THREE.BufferGeometry;
 }
 /** 바닥에 적는 방향. [글자, 축, 부호] */
 const SIDES = [['앞', 2, 1], ['뒤', 2, -1], ['오른쪽', 0, 1], ['왼쪽', 0, -1]] as const;
@@ -50,6 +52,8 @@ export interface RefPlace {
   show: boolean;
 }
 export const REF_FROM: [number, number, number][] = [[0, 0, 1], [1, 0, 0]];
+/** 면이 이보다 많으면 선을 가늘게 그리고, 오브젝트를 고를 때는 모든 선 대신 둘러싼 상자만 그린다 */
+const HEAVY = 20000;
 const FOV = 45;
 /** 참고 그림을 볼 때. 멀리서 당겨 보면 가까운 곳과 먼 곳의 크기가 같아져서 그림의 윤곽과 맞는다 */
 const FLAT = 4;
@@ -66,6 +70,8 @@ export class View {
   xray = false;
   /** G/R/S 나 돌출로 움직이는 동안에는 기즈모를 치운다 */
   hideGizmo = false;
+  /** 고른 모델의 모양이 잘 보이게 선과 기즈모를 치우고 둘러싼 상자만 그린다 */
+  plain = false;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly parts = new Map<number, Part>();
@@ -187,6 +193,7 @@ export class View {
       if (!s.objects.some((o) => o.id === id && !o.hidden)) {
         this.scene.remove(p.mesh);
         p.mesh.geometry.dispose();
+        p.edges?.dispose();
         p.mesh.material.dispose();
         this.parts.delete(id);
       }
@@ -220,9 +227,16 @@ export class View {
     }
     if (p.src !== o.mesh) {
       const { geo, triFace } = flatGeometry(o.mesh);
+      const colors = new Float32Array(triFace.length * 9);
       const c = new THREE.Color();
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(triFace.flatMap((f) => { const rgb = c.set(o.mesh.faces[f].color).toArray(); return [...rgb, ...rgb, ...rgb]; }), 3));
+      triFace.forEach((f, i) => {
+        c.set(o.mesh.faces[f].color);
+        for (let k = 0; k < 9; k += 3) c.toArray(colors, i * 9 + k);
+      });
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       p.mesh.geometry.dispose();
+      p.edges?.dispose();
+      p.edges = undefined;
       p.mesh.geometry = geo;
       p.triFace = triFace;
       p.src = o.mesh;
@@ -245,9 +259,37 @@ export class View {
 
   private lines(m: Mesh, keys: Iterable<string>, color: number, width: number): THREE.Object3D {
     const pos = [...keys].flatMap((k) => edgeVerts(k).flatMap((v) => m.verts[v]));
-    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pos), this.paint(`line ${color} ${width * this.marks}`, () => new LineMaterial({ color, linewidth: width * this.marks })) as LineMaterial);
+    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pos), this.linePaint(color, width));
     l.frustumCulled = false;
     return l;
+  }
+
+  private allLines(o: Obj, color: number, width: number): THREE.Object3D {
+    const p = this.parts.get(o.id)!;
+    const thin = o.mesh.faces.length > HEAVY;
+    if (!p.edges) {
+      const { verts, faces } = o.mesh;
+      const seen = new Set<number>();
+      const pos: number[] = [];
+      for (const { v } of faces)
+        for (const [i, a] of v.entries()) {
+          const b = v[(i + 1) % v.length];
+          const key = Math.min(a, b) * verts.length + Math.max(a, b);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          pos.push(...verts[a], ...verts[b]);
+        }
+      p.edges = thin ? new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)) : new LineSegmentsGeometry().setPositions(pos);
+    }
+    const l = thin
+      ? new THREE.LineSegments(p.edges, this.paint(`thin ${color}`, () => new THREE.LineBasicMaterial({ color })))
+      : new LineSegments2(p.edges as LineSegmentsGeometry, this.linePaint(color, width));
+    l.frustumCulled = false;
+    return l;
+  }
+
+  private linePaint(color: number, width: number): LineMaterial {
+    return this.paint(`line ${color} ${width * this.marks}`, () => new LineMaterial({ color, linewidth: width * this.marks })) as LineMaterial;
   }
 
   private points(m: Mesh, ids: Iterable<number>, color: number, size: number): THREE.Object3D {
@@ -258,7 +300,8 @@ export class View {
   }
 
   private drawOverlay(s: State, sym: Axes): void {
-    this.overlay.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    const kept = new Set([...this.parts.values()].map((p) => p.edges));
+    this.overlay.traverse((o) => void (!kept.has((o as THREE.Mesh).geometry) && (o as THREE.Mesh).geometry?.dispose()));
     this.overlay.clear();
     for (const o of s.objects) {
       const editing = o.id === s.edit;
@@ -266,16 +309,16 @@ export class View {
       const g = new THREE.Group();
       objMatrix(o).decompose(g.position, g.quaternion, g.scale);
       this.overlay.add(g);
-      const edges = meshEdges(o.mesh);
-      if (!edges.size) continue;
+      if (!o.mesh.faces.length) continue;
+      const heavy = o.mesh.faces.length > HEAVY;
       if (!editing) {
-        g.add(this.lines(o.mesh, edges, PICK, 2));
+        g.add(heavy || this.plain ? this.boxLines(o) : this.allLines(o, PICK, 2));
         continue;
       }
       const twin = new Set([...twins(o.mesh, s.mode, s.elems, sym)].filter((e) => !s.elems.has(e)));
       for (const axis of sym) g.add(this.mirrorPlane(o.mesh, axis));
       // 고른 것은 빼고 그린다. 같은 자리에 겹치면 얼룩진다
-      g.add(this.lines(o.mesh, s.mode === 'edge' ? [...edges].filter((k) => !s.elems.has(k) && !twin.has(k)) : edges, INK, 1.25));
+      g.add(s.mode === 'edge' && s.elems.size && !heavy ? this.lines(o.mesh, [...meshEdges(o.mesh)].filter((k) => !s.elems.has(k) && !twin.has(k)), INK, 1.25) : this.allLines(o, INK, 1.25));
       if (s.mode === 'vert') g.add(this.points(o.mesh, [...o.mesh.verts.keys()].filter((i) => !s.elems.has(String(i)) && !twin.has(String(i))), INK, 7));
       if (!s.elems.size) continue;
       for (const [set, color, opacity] of [[s.elems, PICK, 0.6], [twin, TWIN, 0.4]] as const) {
@@ -290,6 +333,16 @@ export class View {
     }
   }
 
+  private boxLines(o: Obj): THREE.Object3D {
+    const { geometry } = this.parts.get(o.id)!.mesh;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const size = geometry.boundingBox!.getSize(new THREE.Vector3());
+    const box = new THREE.EdgesGeometry(new THREE.BoxGeometry(...size.toArray()));
+    const l = new LineSegments2(new LineSegmentsGeometry().fromEdgesGeometry(box), this.linePaint(PICK, 2));
+    geometry.boundingBox!.getCenter(l.position);
+    return l;
+  }
+
   /** 거울 자리를 보여 주는 옅은 판. 모델보다 조금 크다 */
   private mirrorPlane(m: Mesh, axis: Axis): THREE.Object3D {
     const box = new THREE.Box3().setFromPoints(m.verts.map((v) => new THREE.Vector3(...v)));
@@ -301,7 +354,7 @@ export class View {
   }
 
   placeGizmo(s: State): void {
-    const at = this.hideGizmo ? null : pivotOf(s);
+    const at = this.hideGizmo || this.plain ? null : pivotOf(s);
     if (!at) return void this.gizmo.detach();
     this.pivot.position.copy(at);
     this.pivot.scale.set(1, 1, 1);
@@ -409,13 +462,17 @@ export class View {
     const world = this.worldVerts(o);
     const at = new THREE.Vector2(x, y);
     const found: { key: string; d: number; p: THREE.Vector3 }[] = [];
+    // 면이 많으면 전부 훑는 대신 닿은 면에서만 찾는다
+    const face = o.mesh.faces.length > HEAVY / 4 ? this.hit(o, x, y)?.face : undefined;
+    const near = face === undefined ? null : o.mesh.faces[face];
     if (mode === 'vert')
-      world.forEach((p, i) => {
+      (near?.v ?? world.map((_, i) => i)).forEach((i) => {
+        const p = world[i];
         const d = this.toScreen(p)?.distanceTo(at) ?? Infinity;
         if (d < (touch ? 26 : 14)) found.push({ key: String(i), d, p });
       });
     else
-      for (const key of meshEdges(o.mesh)) {
+      for (const key of near ? faceEdges(near) : meshEdges(o.mesh)) {
         const e = this.toEdge(world, key, at);
         if (e && e.d < (touch ? 22 : 10)) found.push({ key, ...e });
       }
@@ -436,7 +493,19 @@ export class View {
       mode === 'vert' ? world.map((p, i) => [String(i), p])
       : mode === 'edge' ? [...meshEdges(o.mesh)].map((k) => [k, mid(edgeVerts(k))])
       : o.mesh.faces.map((f, i) => [String(i), mid(f.v)]);
-    return list.filter(([, p]) => this.inRect(p, r) && this.visible(p)).map(([k]) => k);
+    const inside = list.filter(([, p]) => this.inRect(p, r));
+    if (inside.length <= 2000 || this.xray) return inside.filter(([, p]) => this.visible(p)).map(([k]) => k);
+    // shortcut: 많으면 가려졌는지 하나씩 재는 데 몇 분이 걸려서, 이쪽을 보는 면에 속했는지만 본다. 앞의 팔에 가린 몸통도 골라지는 것이 불편해지면 깊이 그림으로 바꾼다
+    const front = new Set<string>();
+    const [ab, ac, eye] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const turned = Math.sign(o.scale[0] * o.scale[1] * o.scale[2]);
+    o.mesh.faces.forEach((f, i) => {
+      const [a, b, c] = f.v.map((k) => world[k]);
+      if (ab.subVectors(b, a).cross(ac.subVectors(c, a)).dot(eye.subVectors(this.camera.position, a)) * turned <= 0) return;
+      if (mode === 'face') front.add(String(i));
+      else for (const k of mode === 'vert' ? f.v.map(String) : faceEdges(f)) front.add(k);
+    });
+    return inside.filter(([k]) => front.has(k)).map(([k]) => k);
   }
 
   boxObjects(r: Rect): number[] {

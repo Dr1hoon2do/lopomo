@@ -1,5 +1,7 @@
 /** 파일 형식별 내보내기와 불러오기. 무거운 변환기는 쓸 때 받아 온다 */
 import * as THREE from 'three';
+import { triCount } from '../core/mesh';
+import { simplify } from '../core/simplify';
 import type { Obj } from '../core/store';
 import { fromScene, keepPolygons, toScene } from './geometry';
 import { fromObj, toObj } from './obj';
@@ -81,7 +83,11 @@ export interface Imported {
   /** 같은 모델의 다른 형식이거나 똑같은 파일이라 뺀 것의 수 */
   skipped: number;
   failed: { name: string; error: Error }[];
+  /** 면이 MAX_TRIS 보다 많아서 줄인 오브젝트의 수 */
+  reduced: number;
 }
+/** 폰의 메모리로 다룰 수 있는 만큼. 이 정도면 눈으로는 원본과 구별되지 않는다 */
+export const MAX_TRIS = 200000;
 
 /** zip 이면 안에 든 모델 파일들로 바꾼다. 내려받은 모델은 zip 안에 zip 이 또 있기도 하다 */
 async function unpack({ file, dir }: Source): Promise<Source[]> {
@@ -114,7 +120,7 @@ const PREFER = ['fbx', 'obj', 'glb', 'stl', 'gltf'];
 
 /** 고른 파일들을 불러온다. 몇 개가 깨졌어도 나머지는 연다. 하나도 못 열면 그 까닭을 던진다 */
 export async function importFiles(picked: File[], firstId: number, progress?: (done: number, all: number) => void): Promise<Imported> {
-  const out: Imported = { models: [], skipped: 0, failed: [] };
+  const out: Imported = { models: [], skipped: 0, failed: [], reduced: 0 };
   const failed = (name: string, e: unknown): void => void out.failed.push({ name, error: e as Error });
   const sources: Source[] = [];
   for (const file of picked)
@@ -144,6 +150,11 @@ export async function importFiles(picked: File[], firstId: number, progress?: (d
         try {
           const objects = await importFile(s.file, kind === 'obj' ? await mtlFor(s, mtls) : '', id);
           if (!objects.length) throw new Error('파일 안에 모델이 없습니다');
+          for (const o of objects)
+            if (triCount(o.mesh) > MAX_TRIS) {
+              o.mesh = await simplify(o.mesh, MAX_TRIS);
+              out.reduced++;
+            }
           out.models.push(objects);
           id += objects.length;
           used = kind;

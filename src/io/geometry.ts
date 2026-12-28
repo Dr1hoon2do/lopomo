@@ -5,22 +5,25 @@ import type { Obj } from '../core/store';
 
 /** 면마다 각진 삼각형 모양. triFace[삼각형 번호] = 면 번호. order 는 면을 늘어놓는 순서 */
 export function flatGeometry(m: Mesh, order = m.faces.map((_, i) => i)): { geo: THREE.BufferGeometry; triFace: number[] } {
-  const pos: number[] = [];
-  const normal: number[] = [];
+  const size = order.reduce((n, i) => n + m.faces[i].v.length - 2, 0) * 9;
+  const pos = new Float32Array(size);
+  const normal = new Float32Array(size);
   const triFace: number[] = [];
+  let at = 0;
   for (const i of order) {
-    const n = faceNormal(m, m.faces[i]);
+    const n = faceNormal(m, m.faces[i]).toArray();
     for (const tri of triangulate(m, m.faces[i])) {
       triFace.push(i);
       for (const v of tri) {
-        pos.push(...m.verts[v]);
-        normal.push(n.x, n.y, n.z);
+        pos.set(m.verts[v], at);
+        normal.set(n, at);
+        at += 3;
       }
     }
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, at), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normal.subarray(0, at), 3));
   return { geo, triFace };
 }
 
@@ -68,16 +71,53 @@ export function toScene(objects: Obj[]): THREE.Scene {
   return scene;
 }
 
+/** 자리(0.01 mm 눈금)로 점 번호를 찾는 해시 표. 글자를 열쇠로 쓰는 Map 은 점이 수십만 개면 몇 초씩 걸린다 */
+class PointIndex {
+  private slots = new Int32Array(1 << 12).fill(-1);
+  private keys = new Float64Array(3 << 11);
+  private size = 0;
+
+  /** 없으면 새 번호(지금까지의 개수)를 준다 */
+  find(p: V3): number {
+    const [x, y, z] = p.map((n) => Math.round(n * 1e5) + 0); // -0 을 0 으로
+    let s = this.slot(x, y, z);
+    for (; this.slots[s] >= 0; s = (s + 1) & (this.slots.length - 1)) {
+      const k = this.slots[s] * 3;
+      if (this.keys[k] === x && this.keys[k + 1] === y && this.keys[k + 2] === z) return this.slots[s];
+    }
+    this.slots[s] = this.size;
+    this.keys.set([x, y, z], this.size * 3);
+    if (++this.size * 2 >= this.slots.length) this.grow();
+    return this.size - 1;
+  }
+
+  private slot(x: number, y: number, z: number): number {
+    const h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
+    return (h ^ (h >>> 15)) & (this.slots.length - 1);
+  }
+
+  private grow(): void {
+    this.slots = new Int32Array(this.slots.length * 2).fill(-1);
+    const { keys } = this;
+    this.keys = new Float64Array(keys.length * 2);
+    this.keys.set(keys);
+    for (let i = 0; i < this.size; i++) {
+      let s = this.slot(keys[i * 3], keys[i * 3 + 1], keys[i * 3 + 2]);
+      while (this.slots[s] >= 0) s = (s + 1) & (this.slots.length - 1);
+      this.slots[s] = i;
+    }
+  }
+}
+
 /** 같은 자리의 점을 하나로 합치며 면을 모은다 */
 class Welder {
-  private readonly at = new Map<string, number>();
+  private readonly at = new PointIndex();
   readonly mesh: Mesh = { verts: [], faces: [] };
 
   add(points: V3[], color: number): void {
     const v = points.map((p) => {
-      const key = p.map((n) => Math.round(n * 1e5)).join();
-      let i = this.at.get(key);
-      if (i === undefined) this.at.set(key, (i = this.mesh.verts.push(p) - 1));
+      const i = this.at.find(p);
+      if (i === this.mesh.verts.length) this.mesh.verts.push(p);
       return i;
     });
     const face: Face = { v: v.filter((i, k) => i !== v[(k + 1) % v.length]), color };

@@ -3,7 +3,7 @@ import { Box3, Matrix3, MathUtils, TOUCH, Vector2, Vector3 } from 'three';
 import { bevel } from './core/bevel';
 import { splitEdges, subdivideFaces } from './core/cut';
 import { removeElems } from './core/dissolve';
-import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, type ElemMode, type Mesh, type V3 } from './core/mesh';
+import { allElems, convertElems, edgeKey, edgeVerts, elemVerts, extrudeEdges, extrudeFaces, faceNormal, paintFaces, triCount, type ElemMode, type Mesh, type V3 } from './core/mesh';
 import { join } from './core/join';
 import { spread } from './core/layout';
 import { selectLoops } from './core/loop';
@@ -16,10 +16,11 @@ import { replaceObj, Store, type Obj, type State } from './core/store';
 import { applyDelta, pivotOf, spin } from './core/transform';
 import { copyTree, objMatrix, removeObjs, tops } from './core/tree';
 import { loadAuto, saveAuto } from './io/autosave';
-import { exportAs, IMPORT_TYPES, importFiles, type ExportFormat } from './io/formats';
+import { exportAs, IMPORT_TYPES, importFiles, MAX_TRIS, type ExportFormat } from './io/formats';
 import { fromProject, toProject } from './io/project';
 import { inClaude, saveFiles } from './io/save';
 import { $, icon, Panels } from './ui/panels';
+import { initReduce } from './ui/reduce';
 import { initRefs } from './ui/refs';
 import { initSettings } from './ui/settings';
 import { Brush, type Tool } from './view/brush';
@@ -387,14 +388,16 @@ async function openFiles(files: File[]): Promise<void> {
       store.commit({ objects, sel: new Set(), edit: null, elems: new Set() });
       toast('프로젝트를 열었습니다. 이전 작업은 실행 취소로 돌아갑니다.');
     } else {
-      const { models, skipped, failed } = await importFiles(files, 0, (n, all) => all > 1 && toast(`모델을 불러오는 중… ${n}/${all}`, false, 60000));
+      const { models, skipped, failed, reduced } = await importFiles(files, 0, (n, all) => toast(`모델을 불러오는 중…${all > 1 ? ` ${n}/${all}` : ''}`, false, 60000));
       const first = store.nextId(); // 불러오는 사이에 오브젝트가 늘었을 수 있어 번호는 이제 정한다
       const added = (models.length > 1 ? spread(models) : models[0]).map((o) => ({ ...o, id: o.id + first, parent: o.parent === undefined ? undefined : o.parent + first }));
       store.commit({ objects: [...store.state.objects, ...added], sel: new Set(added.map((o) => o.id)), edit: null, elems: new Set() });
       const text = [models.length > 1 ? `모델 ${models.length}개를 불러왔습니다.` : `오브젝트 ${added.length}개를 불러왔습니다.`];
+      if (reduced) text.push(`면이 너무 많아 ${MAX_TRIS / 10000}만 개로 줄였습니다.`);
       if (skipped) text.push(`이름이 같은 파일 ${skipped}개는 뺐습니다.`);
       if (failed.length) text.push(`열지 못한 파일: ${failed.slice(0, 3).map((f) => f.name).join(', ')}${failed.length > 3 ? ` 외 ${failed.length - 3}개` : ''}`);
       toast(text.join(' '), failed.length > 0, text.length > 1 ? 8000 : 3000);
+      if (added.some((o) => triCount(o.mesh) > 20000)) openReduce();
     }
     view.frame();
   } catch (e) {
@@ -489,6 +492,7 @@ const COMMANDS: Record<string, () => void> = {
   },
   settings: () => $('settings').showPopover(),
   refs: () => openRefs(),
+  reduce: () => openReduce(),
   update: () => void checkUpdate(),
   all: () => selectAll(true),
   none: () => selectAll(false),
@@ -758,6 +762,7 @@ canvas.addEventListener('pointerup', (e) => {
 // ── 설정 ──────────────────────────────────────────────────
 
 const openRefs = initRefs(view, fail);
+const openReduce = initReduce(store, view, fail);
 const settings = initSettings($('settings').querySelector('form')!, (s) => {
   document.documentElement.dataset.theme = s.text('theme');
   document.querySelector('meta[name=theme-color]')!.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--card'));

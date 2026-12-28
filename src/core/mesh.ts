@@ -27,7 +27,13 @@ export const edgeVerts = (key: string): [number, number] => key.split('_').map(N
 const loop = (f: Face): [number, number][] => f.v.map((a, i) => [a, f.v[(i + 1) % f.v.length]]);
 export const faceEdges = (f: Face): string[] => loop(f).map(([a, b]) => edgeKey(a, b));
 
-export const meshEdges = (m: Mesh): Set<string> => new Set(m.faces.flatMap(faceEdges));
+const edgesOf = new WeakMap<Mesh, ReadonlySet<string>>();
+export function meshEdges(m: Mesh): ReadonlySet<string> {
+  let edges = edgesOf.get(m);
+  if (!edges) edgesOf.set(m, (edges = new Set(m.faces.flatMap(faceEdges))));
+  return edges;
+}
+export const triCount = (m: Mesh): number => m.faces.reduce((n, f) => n + f.v.length - 2, 0);
 
 /** 뉴웰 방식 법선. 평평하지 않거나 오목한 면에도 쓸 수 있다. 넓이가 없으면 0 벡터 */
 export function faceNormal(m: Mesh, f: Face): Vector3 {
@@ -92,7 +98,7 @@ export function convertElems(m: Mesh, from: ElemMode, to: ElemMode, elems: Elems
 }
 
 export function allElems(m: Mesh, mode: ElemMode): Set<string> {
-  if (mode === 'edge') return meshEdges(m);
+  if (mode === 'edge') return new Set(meshEdges(m));
   return new Set((mode === 'vert' ? m.verts : m.faces).map((_, i) => String(i)));
 }
 
