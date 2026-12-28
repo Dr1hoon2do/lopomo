@@ -35,10 +35,30 @@ function label(text: string): THREE.Sprite {
   s.scale.set(0.8, 0.3, 1);
   return s;
 }
+/** 참고 그림의 자리. at, bottom, height 는 그림을 넣을 때의 모델 자리이고 나머지는 거기서 맞춘 값이다 */
+export interface RefPlace {
+  /** 화면 가로 방향의 가운데 (앞이면 X, 오른쪽이면 Z) */
+  at: number;
+  bottom: number;
+  height: number;
+  /** 2 의 몇 제곱 배 */
+  size: number;
+  x: number;
+  y: number;
+  fade: number;
+  flip: boolean;
+  show: boolean;
+}
+export const REF_FROM: [number, number, number][] = [[0, 0, 1], [1, 0, 0]];
+const FOV = 45;
+/** 참고 그림을 볼 때. 멀리서 당겨 보면 가까운 곳과 먼 곳의 크기가 같아져서 그림의 윤곽과 맞는다 */
+const FLAT = 4;
+const spread = (fov: number): number => Math.tan(THREE.MathUtils.degToRad(fov / 2));
+
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
 
 export class View {
-  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.01, 2000);
+  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 2000);
   readonly orbit: OrbitControls;
   readonly gizmo: TransformControls;
   /** 기즈모가 붙는 자리 (선택한 것의 가운데) */
@@ -53,6 +73,8 @@ export class View {
   /** 덧그리는 재질. 버렸다 다시 만들면 끄는 동안 매번 셰이더를 컴파일해서 느려진다 */
   private readonly paints = new Map<string, THREE.Material>();
   private readonly ray = new THREE.Raycaster();
+  /** 앞과 오른쪽 참고 그림 */
+  private readonly refs: { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; show: boolean }[];
   private readonly sides = SIDES.map(([text]) => label(text));
   /** 가는 격자, 다섯 칸마다 굵은 격자, X 축, Z 축 */
   private readonly floor: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>[];
@@ -75,7 +97,17 @@ export class View {
     const grid = Array.from({ length: 41 }, (_, i) => i - 20).filter((n) => n !== 0);
     const both = (ns: number[]): THREE.Vector3[] => ns.flatMap((n) => [...line(n, true), ...line(n, false)]);
     this.floor = [both(grid.filter((n) => n % 5)), both(grid.filter((n) => n % 5 === 0)), line(0, true), line(0, false)].map(lines);
+    this.refs = [0, 1].map(() => {
+      // 모델과 격자보다 먼저 그려 뒤에 깔리게 한다. transparent 로 두면 모델보다 나중에 그려진다
+      const material = new THREE.MeshBasicMaterial({ blending: THREE.CustomBlending, side: THREE.DoubleSide, depthTest: false, depthWrite: false });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+      mesh.renderOrder = -1;
+      mesh.visible = false;
+      return { mesh, show: false };
+    });
+    this.refs[1].mesh.rotation.y = Math.PI / 2;
     this.scene.add(
+      ...this.refs.map((r) => r.mesh),
       ...this.floor,
       this.overlay,
       this.pivot,
@@ -87,7 +119,15 @@ export class View {
     this.gizmo = new TransformControls(this.camera, canvas);
     this.orbit = new OrbitControls(this.camera, canvas);
     this.orbit.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
-    this.orbit.addEventListener('change', () => this.render());
+    this.orbit.addEventListener('change', () => {
+      this.flatten();
+      this.render();
+    });
+    // 그림에 맞춰 보다가 살짝 돌아가면 제자리로 되돌린다
+    this.orbit.addEventListener('end', () => {
+      const i = this.refSide(0.985);
+      if (i >= 0) this.look(...REF_FROM[i]);
+    });
     // 폰은 뒤에 남은 앱의 그래픽 메모리를 거둬 간다. 돌려받으면 다시 그려야 빈 화면으로 남지 않는다
     this.renderer.domElement.addEventListener('webglcontextrestored', () => this.render());
     this.gizmo.addEventListener('change', () => this.render());
@@ -304,7 +344,7 @@ export class View {
     const dist = dir.length();
     this.ray.set(this.camera.position, dir.normalize());
     this.ray.near = 0;
-    this.ray.far = dist * 0.999 - 1e-4;
+    this.ray.far = dist * (1 - (0.001 * spread(this.camera.fov)) / spread(FOV)) - 1e-4;
     return !this.ray.intersectObjects([...this.parts.values()].map((q) => q.mesh), false).length;
   }
 
@@ -421,7 +461,74 @@ export class View {
     const ball = box.getBoundingSphere(new THREE.Sphere());
     const dir = this.camera.position.clone().sub(this.orbit.target).normalize();
     this.orbit.target.copy(ball.center);
-    this.camera.position.copy(ball.center).addScaledVector(dir, (Math.max(0.5, ball.radius) * 3.2) / Math.min(1, this.camera.aspect));
+    this.camera.position.copy(ball.center).addScaledVector(dir, ((Math.max(0.5, ball.radius) * 3.2) / Math.min(1, this.camera.aspect)) * (spread(FOV) / spread(this.camera.fov)));
+    this.orbit.update();
+  }
+
+  /** 그림이 있는 쪽에서 보고 있으면 그 번호, 아니면 -1 */
+  private refSide(near: number): number {
+    const dir = this.camera.position.clone().sub(this.orbit.target).normalize();
+    return this.refs.findIndex((r, i) => r.show && dir.dot(new THREE.Vector3(...REF_FROM[i])) > near);
+  }
+
+  /** 참고 그림은 똑바로 볼 때만 보이고, 그동안은 원근을 없앤다 */
+  private flatten(): void {
+    const side = this.refSide(1 - 1e-9);
+    this.refs.forEach((r, i) => (r.mesh.visible = i === side));
+    const fov = side < 0 ? FOV : FLAT;
+    if (fov === this.camera.fov) return;
+    const { position } = this.camera;
+    position.sub(this.orbit.target).multiplyScalar(spread(this.camera.fov) / spread(fov)).add(this.orbit.target);
+    this.camera.fov = fov;
+    this.camera.near = side < 0 ? 0.01 : 0.2; // 멀리서 볼 때도 앞뒤를 또렷하게 가리도록
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+  }
+
+  /** 그림을 처음 넣을 자리. 보이는 모델과 바닥과 키를 맞춘다 */
+  refHome(side: number): Pick<RefPlace, 'at' | 'bottom' | 'height'> {
+    const box = new THREE.Box3();
+    for (const p of this.parts.values()) box.expandByObject(p.mesh);
+    if (box.isEmpty() || box.max.y - box.min.y < 1e-3) return { at: 0, bottom: 0, height: 2 };
+    return { at: box.getCenter(new THREE.Vector3()).getComponent(side ? 2 : 0), bottom: box.min.y, height: box.max.y - box.min.y };
+  }
+
+  setRef(side: number, image: HTMLCanvasElement | null): void {
+    const r = this.refs[side];
+    r.mesh.material.map?.dispose();
+    r.mesh.material.map = image && new THREE.CanvasTexture(image);
+    if (r.mesh.material.map) r.mesh.material.map.colorSpace = THREE.SRGBColorSpace;
+    r.mesh.material.needsUpdate = true;
+    if (!image) r.show = false;
+    this.flatten();
+    this.render();
+  }
+
+  placeRef(side: number, p: RefPlace): void {
+    const r = this.refs[side];
+    const { width, height } = r.mesh.material.map!.image as HTMLCanvasElement;
+    const h = p.height * 2 ** p.size;
+    r.show = p.show;
+    r.mesh.material.opacity = p.fade;
+    r.mesh.scale.set((h * width) / height * (p.flip ? -1 : 1), h, 1);
+    r.mesh.position.set(0, p.bottom + p.y * p.height + h / 2, 0).setComponent(side ? 2 : 0, p.at + p.x * p.height * (side ? -1 : 1));
+    this.flatten();
+    this.render();
+  }
+
+  /** 그림이 창(cover)에 가리지 않게 화면에 맞춘다 */
+  fitRef(side: number, cover: DOMRect): void {
+    const { mesh } = this.refs[side];
+    const c = this.canvas.getBoundingClientRect();
+    const share = (n: number): number => THREE.MathUtils.clamp(n, 0, 0.7);
+    const wide = cover.width > c.width * 0.6; // 아래에 깔린 창인가, 오른쪽에 붙은 창인가
+    const below = wide ? share((c.bottom - cover.top) / c.height) : 0;
+    const beside = wide ? 0 : share((c.right - cover.left) / c.width);
+    const need = Math.max(mesh.scale.y / (1 - below), Math.abs(mesh.scale.x) / this.camera.aspect / (1 - beside)) * 1.12;
+    this.orbit.target.copy(mesh.position);
+    this.orbit.target.y -= (need * below) / 2;
+    this.orbit.target.add(new THREE.Vector3((need * this.camera.aspect * beside) / 2, 0, 0).applyQuaternion(mesh.quaternion));
+    this.camera.position.copy(this.orbit.target).addScaledVector(new THREE.Vector3(...REF_FROM[side]), need / 2 / spread(this.camera.fov));
     this.orbit.update();
   }
 

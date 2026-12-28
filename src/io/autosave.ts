@@ -22,4 +22,6 @@ async function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBReq
 }
 
 export const loadAuto = (): Promise<string | undefined> => run('readonly', (s) => s.get('auto'));
+export const loadRef = (side: number): Promise<unknown> => run('readonly', (s) => s.get(`ref-${side}`));
+export const saveRef = (side: number, value: unknown): Promise<unknown> => run('readwrite', (s) => s.put(value, `ref-${side}`));
 export const saveAuto = (text: string): Promise<unknown> => run('readwrite', (s) => s.put(text, 'auto'));

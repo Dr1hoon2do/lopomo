@@ -20,6 +20,7 @@ import { exportAs, IMPORT_TYPES, importFiles, type ExportFormat } from './io/for
 import { fromProject, toProject } from './io/project';
 import { inClaude, saveFiles } from './io/save';
 import { $, icon, Panels } from './ui/panels';
+import { initRefs } from './ui/refs';
 import { initSettings } from './ui/settings';
 import { Brush, type Tool } from './view/brush';
 import { Modal, SNAP } from './view/modal';
@@ -487,6 +488,7 @@ const COMMANDS: Record<string, () => void> = {
     panels.sync();
   },
   settings: () => $('settings').showPopover(),
+  refs: () => openRefs(),
   update: () => void checkUpdate(),
   all: () => selectAll(true),
   none: () => selectAll(false),
@@ -755,6 +757,7 @@ canvas.addEventListener('pointerup', (e) => {
 
 // ── 설정 ──────────────────────────────────────────────────
 
+const openRefs = initRefs(view, fail);
 const settings = initSettings($('settings').querySelector('form')!, (s) => {
   document.documentElement.dataset.theme = s.text('theme');
   document.querySelector('meta[name=theme-color]')!.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--card'));
