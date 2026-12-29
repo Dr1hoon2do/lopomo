@@ -13,7 +13,7 @@ import { isSymmetric, lead, pairExtruded, symmetrize, twins, type Axes, type Axi
 import { matesOf, mirrorCopy, moveOrigin, setParent } from './core/pair';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
-import { applyDelta, pivotOf, spin } from './core/transform';
+import { applyDelta, pivotOf } from './core/transform';
 import { copyTree, objMatrix, removeObjs, tops } from './core/tree';
 import { loadAuto, saveAuto } from './io/autosave';
 import { exportAs, IMPORT_TYPES, importFiles, MAX_TRIS, type ExportFormat } from './io/formats';
@@ -333,13 +333,6 @@ function originTo(picked: boolean): void {
   if (objects !== s.objects) store.commit({ objects });
 }
 
-function spinShape(axis: Axis): void {
-  const s = store.state;
-  const degrees = $<HTMLInputElement>('spin-deg').valueAsNumber;
-  if (!Number.isFinite(degrees)) return toast('돌릴 각도를 숫자로 적어 주세요.');
-  if (s.sel.size) store.commit({ objects: s.objects.map((o) => (s.sel.has(o.id) ? spin(o, axis, degrees) : o)) });
-}
-
 function remove(): void {
   const s = store.state;
   const o = store.editing;
@@ -501,9 +494,6 @@ const COMMANDS: Record<string, () => void> = {
   'sym-x': () => toggleSym(0),
   'sym-y': () => toggleSym(1),
   'sym-z': () => toggleSym(2),
-  'spin-x': () => spinShape(0),
-  'spin-y': () => spinShape(1),
-  'spin-z': () => spinShape(2),
   symmetrize: makeSymmetric,
   'mirror-copy': mirrorPicked,
   unpair,
@@ -658,7 +648,7 @@ view.gizmo.addEventListener('objectChange', () => {
       move: view.pivot.position.clone().sub(startPos),
       turn: view.pivot.quaternion.clone().multiply(startQuat.clone().invert()),
       scale: view.pivot.scale.clone(),
-    }, store.sym, store.origin),
+    }, store.sym, store.origin, store.keep),
   );
 });
 view.gizmo.addEventListener('mouseUp', () => {

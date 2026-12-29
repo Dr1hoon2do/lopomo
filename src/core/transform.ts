@@ -1,10 +1,10 @@
 /** 선택한 것을 옮기고 돌리고 키운다. 기즈모와 G/R/S 가 같은 함수를 쓴다 */
-import { MathUtils, Matrix4, Vector3, type Quaternion } from 'three';
+import { Vector3, type Quaternion } from 'three';
 import { elemVerts, type V3 } from './mesh';
-import { moveVerts, type Axes, type Axis } from './mirror';
-import { moveOrigin, matesOf } from './pair';
+import { moveVerts, type Axes } from './mirror';
+import { matesOf, moveOrigin, syncPairs } from './pair';
 import { replaceObj, type Obj, type State } from './store';
-import { objMatrix, place, tops, toRot, turnOf } from './tree';
+import { byId, mapVerts, objMatrix, place, tops, toRot, turnOf } from './tree';
 
 export interface Delta {
   move: Vector3;
@@ -12,14 +12,29 @@ export interface Delta {
   scale: Vector3;
 }
 
-/** 위치·회전·크기 값은 그대로 두고 모양만 원점 둘레로 돌린다. 축은 월드 기준 */
-export function spin(o: Obj, axis: Axis, degrees: number): Obj {
-  const mat = objMatrix({ ...o, pos: [0, 0, 0] });
-  const turn = new Matrix4().makeRotationAxis(new Vector3().setComponent(axis, 1), MathUtils.degToRad(degrees));
-  const all = mat.clone().invert().multiply(turn).multiply(mat);
-  // 90도씩 돌릴 때 끝자리 오차가 쌓이지 않게 반올림한다
-  const verts = o.mesh.verts.map((v) => new Vector3(...v).applyMatrix4(all).toArray().map((n) => Math.round(n * 1e9) / 1e9) as V3);
-  return { ...o, mesh: { ...o.mesh, verts } };
+/** 위치·회전·크기 가운데 값을 고정한 것 */
+export type Keep = ReadonlySet<'pos' | 'rot' | 'scale'>;
+
+/**
+ * picked 와 그 짝의 고정한 값을 before 의 것으로 되돌리고, 그만큼을 점에 옮겨 보이는 모습은 s 그대로 둔다.
+ * 딸려 간 자식은 값이 바뀌게 둔다. 자식의 점까지 고치면 왼팔과 오른팔이 거울상이 아니게 된다
+ */
+export function keepValues(before: Obj[], s: State, picked: Obj[], keep: Keep): State {
+  if (!keep.size) return s;
+  const old = byId(picked.flatMap((o) => [o, ...matesOf(before, o)]));
+  const objects = syncPairs(before, s).map((o) => {
+    const was = old.get(o.id);
+    if (!was || ![...keep].some((k) => o[k].some((n, i) => n !== was[k][i]))) return o;
+    const to = { ...o };
+    for (const k of keep) to[k] = was[k];
+    const all = objMatrix(to).invert().multiply(objMatrix(o));
+    // 90도씩 돌릴 때 끝자리 오차가 쌓이지 않게 반올림한다
+    const verts = mapVerts(o.mesh.verts, all).map((v) => v.map((n) => Math.round(n * 1e9) / 1e9) as V3);
+    // 크기를 음수로 뒤집은 몫이 점으로 옮겨 가면 면도 뒤집어야 안팎이 바뀌지 않는다
+    const faces = all.determinant() < 0 ? o.mesh.faces.map((f) => ({ ...f, v: [...f.v].reverse() })) : o.mesh.faces;
+    return { ...to, mesh: { verts, faces } };
+  });
+  return { ...s, objects };
 }
 
 const editTarget = (s: State): Obj | undefined => s.objects.find((o) => o.id === s.edit);
@@ -41,7 +56,7 @@ export function pivotOf(s: State): Vector3 | null {
 export const nonZero = (n: number): number => (Math.abs(n) < 1e-4 ? 1e-4 : n);
 
 /** sym 을 주면 편집 모드에서 건너편 점이 거울처럼 따라 움직인다. origin 이면 모양은 두고 회전 중심만 옮긴다 */
-export function applyDelta(s: State, pivot: Vector3, d: Delta, sym: Axes = [], origin = false): State {
+export function applyDelta(s: State, pivot: Vector3, d: Delta, sym: Axes = [], origin = false, keep: Keep = new Set()): State {
   const go = (p: Vector3): V3 => p.sub(pivot).multiply(d.scale).applyQuaternion(d.turn).add(pivot).add(d.move).toArray();
   const o = editTarget(s);
   if (o) {
@@ -67,5 +82,5 @@ export function applyDelta(s: State, pivot: Vector3, d: Delta, sym: Axes = [], o
     // 축 하나만 키울 때는 오브젝트 자신의 축을 따른다 (월드 축으로 키우면 모양이 비틀린다)
     { ...x, pos: go(new Vector3(...x.pos)), rot: toRot(turnOf(x).premultiply(d.turn)), scale: d.scale.toArray().map((k, i) => nonZero(k * x.scale[i])) as V3 },
   ]);
-  return { ...s, objects: place(s.objects, new Map(moved)) };
+  return keepValues(s.objects, { ...s, objects: place(s.objects, new Map(moved)) }, picked, keep);
 }

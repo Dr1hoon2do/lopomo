@@ -5,7 +5,7 @@ import { allElems, extrudeFaces, faceNormal, paintFaces, type Mesh, type V3 } fr
 import { matesOf, mirrorCopy, moveOrigin, setParent } from '../src/core/pair';
 import { PRIMITIVES } from '../src/core/primitives';
 import { replaceObj, Store, type Obj } from '../src/core/store';
-import { applyDelta, pivotOf } from '../src/core/transform';
+import { applyDelta, pivotOf, type Keep } from '../src/core/transform';
 import { ancestors, byId, copyTree, objMatrix, outline, place, removeObjs } from '../src/core/tree';
 import { exportAs, importFiles } from '../src/io/formats';
 import { fromProject, toProject } from '../src/io/project';
@@ -27,8 +27,8 @@ const start = (objects: Obj[], ...sel: number[]): Store => {
   s.select({ sel: new Set(sel) });
   return s;
 };
-const act = (s: Store, d: Partial<typeof same>, origin = false): void => {
-  s.preview(applyDelta(s.state, pivotOf(s.state)!, { ...same, ...d }, [], origin));
+const act = (s: Store, d: Partial<typeof same>, origin = false, keep: Keep = new Set()): void => {
+  s.preview(applyDelta(s.state, pivotOf(s.state)!, { ...same, ...d }, [], origin, keep));
   s.commit({});
 };
 
@@ -195,5 +195,38 @@ describe('합치기와 분리', () => {
     const list = mirrorCopy(body(), new Set([2]), [0]).objects;
     expect(matesOf(combine(list, new Set([1, 2]), 2), get(combine(list, new Set([1, 2]), 2), '왼팔'))).toEqual([]);
     expect(separate(list, 2, new Set(['0']), 9).find((o) => o.id === 2)!.pair).toBeUndefined();
+  });
+});
+
+describe('값 고정', () => {
+  const ALL = ['pos', 'rot', 'scale'] as const;
+  const deltas = [{ move: new Vector3(1, 2, 3) }, { turn: turn(1, 2, 0, 70) }, { scale: new Vector3(3, 1, 0.5) }, { scale: new Vector3(-1, 1, 1) }];
+  const pick: (typeof ALL)[number][][] = [['pos'], ['rot'], ['scale'], ['rot', 'scale'], [...ALL]];
+
+  it('고정한 값은 그대로이고, 보이는 모습은 고정하지 않았을 때와 같다. 짝은 거울상으로 남는다', () => {
+    const made = mirrorCopy(body(), new Set([2]), [0]).objects;
+    for (const sel of [[1], [2], [1, 2]])
+      for (const d of deltas)
+        for (const keep of pick) {
+          const [plain, kept] = [start(made, ...sel), start(made, ...sel)];
+          act(plain, d);
+          act(kept, d, false, new Set(keep));
+          const [left, right] = ['왼팔', '오른팔'].map((n) => get(kept.state.objects, n).mesh.verts);
+          near(over(left), right);
+          kept.state.objects.forEach((o, i) => {
+            near(world(o), world(plain.state.objects[i]));
+            if (o.id === sel[0] || (sel[0] === 2 && o.name === '오른팔')) for (const k of ALL) if (keep.includes(k)) expect(o[k].every((n, c) => n === made[i][k][c])).toBe(true);
+          });
+        }
+  });
+  it('뒤집어 키워도 면의 안팎이 그대로이고, 네 번 90도 돌리면 제자리다', () => {
+    const s = start([obj(1, '뿔', [0, 0, 0])], 1);
+    const first = s.state.objects[0].mesh;
+    act(s, { scale: new Vector3(-1, 1, 1) }, false, new Set(['scale']));
+    expect(volume(s.state.objects[0].mesh)).toBeCloseTo(volume(first), 6);
+    s.step(-1);
+    for (let i = 0; i < 4; i++) act(s, { turn: turn(1, 0, 0, 90) }, false, new Set(['rot']));
+    near(s.state.objects[0].mesh.verts, first.verts);
+    expect(s.state.objects[0].rot).toEqual([0, 0, 0]);
   });
 });

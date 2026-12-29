@@ -16,6 +16,7 @@
   <body>
     <!-- 아이콘 모음(스프라이트). 24칸 격자, 선 굵기 2 -->
     <svg hidden>
+      <symbol id="i-lock" viewBox="0 0 24 24"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></symbol>
       <symbol id="i-view" viewBox="0 0 24 24"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></symbol>
       <symbol id="i-hidden" viewBox="0 0 24 24"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z" opacity=".45" /><path d="M4 4l16 16" /></symbol>
       <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" /></symbol>
@@ -169,6 +170,7 @@
         <dt>삭제</dt><dd>점이나 선을 지우면 주변이 이어져 면으로 메워집니다. 구멍을 내려면 면을 골라 지우세요</dd>
         <dt>선 넣기</dt><dd>선 가까이를 누른 채 끌어 자리를 잡고 떼면, 모델을 한 바퀴 도는 선이 생깁니다</dd>
         <dt>회전 중심</dt><dd>팔을 어깨에서 돌리려면 편집에서 어깨 쪽 점을 고르고, 속성에서 고른 곳으로를 누릅니다</dd>
+        <dt>값 고정</dt><dd>속성에서 위치, 회전, 크기의 자물쇠를 켜면, 움직여도 숫자는 그대로이고 모양만 바뀝니다</dd>
         <dt>한 몸 만들기</dt><dd>합친 뒤 맞닿는 면을 지우고, 양쪽 구멍의 둘레를 잇기로 이으면 살이 이어집니다</dd>
       </dl>
       <dl class="keys">
@@ -243,12 +245,6 @@
           <button data-cmd="origin-move">옮기기</button>
           <button data-cmd="origin-mid">한가운데로</button>
           <button data-cmd="origin-pick">고른 곳으로</button>
-        </div>
-        <div id="spin" class="trio" role="group" aria-label="모양 돌리기">
-          <label>모양 돌리기 <input id="spin-deg" type="number" step="any" value="90" autocomplete="off" enterkeyhint="done" aria-label="돌릴 각도" /> 도</label>
-          <button data-cmd="spin-x">X 앞뒤로</button>
-          <button data-cmd="spin-y">Y 옆으로</button>
-          <button data-cmd="spin-z">Z 기울이기</button>
         </div>
         <p id="stats"></p>
         <button data-cmd="reduce">면 줄이기</button>

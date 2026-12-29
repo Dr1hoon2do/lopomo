@@ -3,7 +3,7 @@ import { MathUtils } from 'three';
 import type { V3 } from '../core/mesh';
 import { matesOf } from '../core/pair';
 import { replaceObj, type Obj, type Store } from '../core/store';
-import { nonZero } from '../core/transform';
+import { keepValues, nonZero } from '../core/transform';
 import { outline, place, withChildren } from '../core/tree';
 import type { Brush } from '../view/brush';
 import type { View } from '../view/view';
@@ -62,7 +62,14 @@ export class Panels {
     const cell = (text: string, tag = 'span'): HTMLElement => Object.assign(document.createElement(tag), { textContent: text });
     $('numbers').append(cell(''), cell('X', 'b'), cell('Y', 'b'), cell('Z', 'b'));
     for (const r of ROWS) {
-      $('numbers').append(cell(r.name));
+      const lock = Object.assign(document.createElement('button'), { title: `${r.name} 값 고정`, ariaLabel: `${r.name} 값 고정` });
+      lock.dataset.keep = r.key;
+      lock.append(r.name, icon('lock'));
+      lock.onclick = () => {
+        if (!store.keep.delete(r.key)) store.keep.add(r.key);
+        this.sync();
+      };
+      $('numbers').append(lock);
       for (let i = 0; i < 3; i++) {
         const el = Object.assign(document.createElement('input'), { type: 'number', step: 'any', autocomplete: 'off', enterKeyHint: 'done', ariaLabel: `${r.name} ${'XYZ'[i]}` });
         el.onchange = () => this.setNumber(r.key, i, el.valueAsNumber);
@@ -84,7 +91,8 @@ export class Panels {
     if (!o || !Number.isFinite(value)) return this.sync();
     const v = [...o[key]] as V3;
     v[i] = key === 'rot' ? MathUtils.degToRad(value) : key === 'scale' ? nonZero(value) : value;
-    this.store.commit({ objects: place(this.store.state.objects, new Map([[o.id, { ...o, [key]: v }]])) });
+    const s = this.store.state;
+    this.store.commit(keepValues(s.objects, { ...s, objects: place(s.objects, new Map([[o.id, { ...o, [key]: v }]])) }, [o], this.store.keep));
   }
 
   sync(): void {
@@ -102,7 +110,7 @@ export class Panels {
     $('sym').ariaPressed = String(sym.length > 0);
     for (const i of [0, 1, 2] as const) press(`sym-${'xyz'[i]}`, sym.includes(i));
     disable('symmetrize', !o);
-    for (const c of 'xyz') disable(`spin-${c}`, !o);
+    for (const b of document.querySelectorAll<HTMLElement>('[data-keep]')) b.ariaPressed = String(this.store.keep.has(b.dataset.keep as 'pos'));
     disable('mirror-copy', editing || !s.sel.size);
     press('origin-move', this.store.origin);
     disable('origin-move', editing || !o);

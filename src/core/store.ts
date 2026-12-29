@@ -37,6 +37,8 @@ export class Store {
   sym: Axes = [];
   /** 켜면 이동할 때 모양은 두고 회전 중심만 옮긴다 */
   origin = false;
+  /** 값을 고정한 것. 옮기고 돌리고 키워도 그 값 대신 모양이 바뀐다 */
+  readonly keep = new Set<'pos' | 'rot' | 'scale'>();
   private history: State[] = [this.state];
   private at = 0;
   private readonly listeners: ((saved: boolean) => void)[] = [];

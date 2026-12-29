@@ -214,11 +214,13 @@ body[data-sheet='list'] section[data-sheet='list'], body[data-sheet='props'] sec
 #parent { width: 100%; min-width: 0; height: 42px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; font-size: 16px; }
 #outliner button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .name { display: grid; grid-template-columns: 38px 1fr; align-items: center; gap: 6px; }
-#numbers { display: grid; grid-template-columns: 38px repeat(3, 1fr); align-items: center; gap: 6px; margin-top: 6px; }
+#numbers { display: grid; grid-template-columns: 58px repeat(3, 1fr); align-items: center; gap: 6px; margin-top: 6px; }
+#numbers button { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 0; font-size: 13px; }
+#numbers button .i { width: 15px; height: 15px; }
+#numbers button[aria-pressed='false'] .i { opacity: 0.35; }
 #numbers b { font-size: 13px; text-align: center; }
 .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .trio > :first-child { grid-column: 1 / -1; margin: 0; }
-#spin input { width: 76px; margin-left: 6px; }
 .trio button:not([aria-pressed='true']) { padding: 0 4px; background: var(--well); }
 #stats { margin: 10px 0 0; font-size: 13px; color: var(--soft); }
 #palette { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
