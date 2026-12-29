@@ -7,6 +7,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { edgeVerts, elemVerts, faceEdges, meshEdges, type ElemMode, type Mesh } from '../core/mesh';
 import { twins, type Axes, type Axis } from '../core/mirror';
+import { mirrorAt } from '../core/pair';
 import type { Obj, State } from '../core/store';
 import { pivotOf, selectedPoints } from '../core/transform';
 import { objMatrix, tops, withChildren } from '../core/tree';
@@ -198,20 +199,26 @@ export class View {
         this.parts.delete(id);
       }
     for (const o of s.objects) if (!o.hidden) this.syncPart(o);
-    this.placeSides();
+    const box = this.placeSides();
     this.drawOverlay(s, sym);
+    if (s.edit === null && s.sel.size && !this.plain) {
+      const at = new THREE.Vector3(...mirrorAt(s.objects, [...s.sel].at(-1)!));
+      box.expandByPoint(at);
+      for (const axis of sym) this.overlay.add(this.mirrorPlane(box, axis, at.getComponent(axis)));
+    }
     if (!this.gizmo.dragging) this.placeGizmo(s);
     this.render();
   }
 
   /** 방향 글자를 모델에 가리지 않게 바깥으로 민다 */
-  private placeSides(): void {
+  private placeSides(): THREE.Box3 {
     const box = new THREE.Box3();
     for (const p of this.parts.values()) box.expandByObject(p.mesh);
     for (const [i, [, axis, sign]] of SIDES.entries()) {
       const reach = Math.max(0.5, (sign > 0 ? box.max : box.min).getComponent(axis) * sign); // 비었으면 -Infinity 라 0.5 가 된다
       this.sides[i].position.set(0, 0, 0).setComponent(axis, sign * (reach + 0.6));
     }
+    return box;
   }
 
   private syncPart(o: Obj): void {
@@ -316,7 +323,7 @@ export class View {
         continue;
       }
       const twin = new Set([...twins(o.mesh, s.mode, s.elems, sym)].filter((e) => !s.elems.has(e)));
-      for (const axis of sym) g.add(this.mirrorPlane(o.mesh, axis));
+      for (const axis of sym) g.add(this.mirrorPlane(new THREE.Box3().setFromPoints(o.mesh.verts.map((v) => new THREE.Vector3(...v))), axis));
       // 고른 것은 빼고 그린다. 같은 자리에 겹치면 얼룩진다
       g.add(s.mode === 'edge' && s.elems.size && !heavy ? this.lines(o.mesh, [...meshEdges(o.mesh)].filter((k) => !s.elems.has(k) && !twin.has(k)), INK, 1.25) : this.allLines(o, INK, 1.25));
       if (s.mode === 'vert') g.add(this.points(o.mesh, [...o.mesh.verts.keys()].filter((i) => !s.elems.has(String(i)) && !twin.has(String(i))), INK, 7));
@@ -344,9 +351,8 @@ export class View {
   }
 
   /** 거울 자리를 보여 주는 옅은 판. 모델보다 조금 크다 */
-  private mirrorPlane(m: Mesh, axis: Axis): THREE.Object3D {
-    const box = new THREE.Box3().setFromPoints(m.verts.map((v) => new THREE.Vector3(...v)));
-    const c = box.getCenter(new THREE.Vector3()).setComponent(axis, 0);
+  private mirrorPlane(box: THREE.Box3, axis: Axis, at = 0): THREE.Object3D {
+    const c = box.getCenter(new THREE.Vector3()).setComponent(axis, at);
     const size = box.getSize(new THREE.Vector3()).multiplyScalar(1.3).addScalar(0.15).setComponent(axis, 1e-4);
     const plane = new THREE.Mesh(new THREE.BoxGeometry(...size.toArray()), this.paint(`mirror ${this.ink}`, () => new THREE.MeshBasicMaterial({ color: this.ink, transparent: true, opacity: 0.16, depthWrite: false })));
     plane.position.copy(c);

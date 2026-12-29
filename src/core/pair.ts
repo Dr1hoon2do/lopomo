@@ -98,6 +98,13 @@ function mirrorName(name: string, axes: Axes): string {
   return known ? name : `${name} 대칭`;
 }
 
+/** 오브젝트를 뒤집어 복제할 때 거울이 지나는 자리 */
+export function mirrorAt(objects: Obj[], id: number): V3 {
+  const all = byId(objects);
+  const root = ancestors(all, id).at(-1);
+  return root === undefined ? [0, 0, 0] : all.get(root)!.pos;
+}
+
 /** 고른 것을 자식까지 건너편에 뒤집어 놓고 짝으로 잇는다. 몸통에 붙어 있으면 몸통 가운데가, 아니면 월드 가운데가 거울이다 */
 export function mirrorCopy(objects: Obj[], ids: ReadonlySet<number>, axes: Axes): { objects: Obj[]; made: Set<number>; had: boolean } {
   const all = byId(objects);
@@ -106,8 +113,7 @@ export function mirrorCopy(objects: Obj[], ids: ReadonlySet<number>, axes: Axes)
   let next = Math.max(0, ...all.keys()) + 1;
   let group = Math.max(0, ...objects.map((o) => o.pair?.id ?? 0)) + 1;
   for (const top of tops(objects, ids)) {
-    const root = ancestors(all, top.id).at(-1);
-    const c: V3 = root === undefined ? [0, 0, 0] : all.get(root)!.pos;
+    const c = mirrorAt(objects, top.id);
     // 거울 위에 있으면 복제해도 겹치므로 그 축은 건너뛴다
     const use = axes.filter((i) => Math.abs(top.pos[i] - c[i]) > 1e-4);
     const sides = use.reduce<Axis[][]>((list, axis) => [...list, ...list.map((x) => [...x, axis])], [[]]).slice(1);
