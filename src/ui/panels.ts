@@ -111,7 +111,7 @@ export class Panels {
     const brushing = this.brush.active;
     document.body.classList.toggle('brushing', brushing);
     press('brush', brushing);
-    for (const t of ['grab', 'smooth', 'cut']) press(`brush-${t}`, this.brush.tool === t);
+    for (const t of ['grab', 'smooth', 'reduce', 'cut']) press(`brush-${t}`, this.brush.tool === t);
     $<HTMLInputElement>('brush-size').disabled = this.brush.tool === 'cut';
     for (const m of ['vert', 'edge', 'face']) press(m, !brushing && s.mode === m);
     for (const m of ['translate', 'rotate', 'scale']) press(`tool-${m}`, this.view.gizmo.mode === m);

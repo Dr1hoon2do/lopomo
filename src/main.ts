@@ -54,7 +54,7 @@ const fail = (what: string, e: unknown): void => {
 };
 
 const touchFirst = matchMedia('(pointer: coarse)').matches;
-const HINTS: Record<Tool, string> = { grab: '', smooth: '', cut: '선 가까이를 누른 채 끌고, 떼면 선이 들어갑니다' };
+const HINTS: Record<Tool, string> = { grab: '', smooth: '', reduce: '', cut: '선 가까이를 누른 채 끌고, 떼면 선이 들어갑니다' };
 function showStatus(): void {
   const s = store.state;
   $('status').classList.toggle('live', modalText !== null);
@@ -137,12 +137,14 @@ function toggleBrush(): void {
   const o = store.editing;
   if (!o) return;
   brush.on = !brush.on;
-  store.select({ mode: 'vert', elems: new Set() });
+  store.select({ mode: brush.on ? brush.mode : 'vert', elems: new Set() });
   if (brush.on && o.mesh.verts.length < 20) toast('점이 적어서 모서리만 움직입니다. 나누기를 한두 번 누르면 부드럽게 휘어집니다.');
 }
 
 function setBrush(tool: Tool): void {
   brush.tool = tool;
+  store.select({ mode: brush.mode, elems: new Set() });
+  if (tool === 'reduce') void brush.load().catch((e) => fail('줄이기를 불러오지 못했습니다', e));
   panels.sync();
   showStatus();
 }
@@ -519,6 +521,7 @@ const COMMANDS: Record<string, () => void> = {
   brush: toggleBrush,
   'brush-grab': () => setBrush('grab'),
   'brush-smooth': () => setBrush('smooth'),
+  'brush-reduce': () => setBrush('reduce'),
   'brush-cut': () => setBrush('cut'),
   subdivide,
   bevel: bevelPicked,

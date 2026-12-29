@@ -1,16 +1,17 @@
 /**
- * 브러시: 요소를 고르지 않고 모델을 바로 문지른다. 끌기, 부드럽게, 선 넣기.
+ * 브러시: 요소를 고르지 않고 모델을 바로 문지른다. 끌기, 부드럽게, 줄이기, 선 넣기.
  * 손가락이 모델에 닿으면 브러시, 빈 곳에 닿으면 시점 회전이다
  */
 import { Matrix3, Vector2, Vector3 } from 'three';
 import { grab, neighbors, smooth, weightsAround, type Weights } from '../core/brush';
 import { loopCutSym } from '../core/cut';
-import type { Mesh } from '../core/mesh';
+import type { ElemMode, Mesh } from '../core/mesh';
+import { loadSimplifier, simplifyNear, type Simplifier } from '../core/simplify';
 import { replaceObj, type Obj, type State, type Store } from '../core/store';
 import { objMatrix } from '../core/tree';
 import type { View } from './view';
 
-export type Tool = 'grab' | 'smooth' | 'cut';
+export type Tool = 'grab' | 'smooth' | 'reduce' | 'cut';
 
 interface Stroke {
   base: State;
@@ -28,6 +29,7 @@ export class Brush {
   size = 70;
   snapOn = false;
   private stroke: Stroke | null = null;
+  private simplifier: Simplifier | null = null;
 
   constructor(
     private readonly store: Store,
@@ -51,8 +53,17 @@ export class Brush {
   get active(): boolean {
     return this.on && this.store.state.edit !== null;
   }
+  /** 촘촘한 모델은 점이 모양을 다 가려서, 줄일 때는 선만 보여 준다 */
+  get mode(): ElemMode {
+    return this.tool === 'reduce' ? 'edge' : 'vert';
+  }
   get busy(): boolean {
     return this.stroke !== null;
+  }
+
+  /** 줄이기를 쓰기 전에 부른다 */
+  async load(): Promise<void> {
+    this.simplifier ??= await loadSimplifier();
   }
 
   /** at 이 null 이면 치운다 */
@@ -66,7 +77,7 @@ export class Brush {
     const o = this.store.editing;
     if (!o || e.button !== 0 || !e.isPrimary) return false;
     const at = new Vector2(e.offsetX, e.offsetY);
-    const to = (this.tool === 'grab' ? this.grab : this.tool === 'smooth' ? this.smooth : this.cut).call(this, o, at, e.pointerType !== 'mouse');
+    const to = { grab: this.grab, smooth: this.smooth, reduce: this.reduce, cut: this.cut }[this.tool].call(this, o, at, e.pointerType !== 'mouse');
     if (!to) return false;
     this.stroke = { base: this.store.state, o, from: at, far: false, to };
     this.view.hideGizmo = true; // 움직이는 점을 고른 것처럼 보여 주지만 화살표는 필요 없다
@@ -84,7 +95,7 @@ export class Brush {
   private finish(): void {
     const s = this.stroke;
     if (!s) return;
-    if (!s.far && this.tool === 'smooth') s.to(s.from); // 톡 누르면 한 번만 문지른다
+    if (!s.far && (this.tool === 'smooth' || this.tool === 'reduce')) s.to(s.from); // 톡 누르면 한 번만 문지른다
     const next = this.store.state;
     this.end();
     if (next !== s.base) this.store.commit({ ...next, elems: new Set() });
@@ -107,7 +118,7 @@ export class Brush {
 
   private show(o: Obj, mesh: Mesh, w: Weights): void {
     const { base } = this.stroke!;
-    this.store.preview({ ...base, objects: replaceObj(base.objects, o.id, { mesh }), mode: 'vert', elems: new Set([...w.keys()].map(String)) });
+    this.store.preview({ ...base, objects: replaceObj(base.objects, o.id, { mesh }), mode: this.mode, elems: new Set([...w.keys()].map(String)) });
   }
 
   private grab(o: Obj, at: Vector2, touch: boolean): Stroke['to'] | null {
@@ -126,23 +137,35 @@ export class Brush {
 
   private smooth(o: Obj, at: Vector2, touch: boolean): Stroke['to'] | null {
     if (this.view.nearVert(o, at.x, at.y, touch) === null) return null;
-    const mat = objMatrix(o);
     const near = neighbors(o.mesh);
+    let { mesh } = o;
+    return this.dabs(o, at, touch, () => mesh, (w, center) => (mesh = smooth(mesh, w, center, near, this.store.sym)), (w) => this.show(o, mesh, w));
+  }
+
+  /** 한 획에 문지른 곳을 절반으로 줄인다. 같은 획에서 여러 번 지나가도 더 줄지 않게 늘 원래 모양에서 다시 줄인다 */
+  private reduce(o: Obj, at: Vector2, touch: boolean): Stroke['to'] | null {
+    const first = this.view.nearVert(o, at.x, at.y, touch);
+    if (first === null || !this.simplifier) return null;
+    const near = new Set<number>();
+    return this.dabs(o, at, touch, () => o.mesh, (w) => w.forEach((_, i) => near.add(i)), () => this.show(o, simplifyNear(this.simplifier!, o.mesh, near, 0.5, this.store.sym, first), new Map()));
+  }
+
+  /** 지나간 자리마다 dab 을, 움직일 때마다 끝으로 show 를 부른다. 빨리 문질러도 건너뛰지 않는다 */
+  private dabs(o: Obj, at: Vector2, touch: boolean, mesh: () => Mesh, dab: (w: Weights, center: number) => void, show: (w: Weights) => void): Stroke['to'] {
+    const mat = objMatrix(o);
     const step = Math.max(6, this.size / 4);
     const last = at.clone();
-    let { mesh } = o;
     return (now) => {
-      // 빨리 문질러도 지나간 자리를 건너뛰지 않는다
-      const dabs = this.stroke!.far ? Math.floor(last.distanceTo(now) / step) : 1;
+      const count = this.stroke!.far ? Math.floor(last.distanceTo(now) / step) : 1;
       let w: Weights | null = null;
-      for (let i = 0; i < dabs; i++) {
+      for (let i = 0; i < count; i++) {
         if (this.stroke!.far) last.add(now.clone().sub(last).setLength(step));
         const center = this.view.nearVert(o, last.x, last.y, touch);
         if (center === null) continue;
-        w = weightsAround(mesh, mat, center, this.size * this.view.pixelAt(new Vector3(...mesh.verts[center]).applyMatrix4(mat)));
-        mesh = smooth(mesh, w, center, near, this.store.sym);
+        w = weightsAround(mesh(), mat, center, this.size * this.view.pixelAt(new Vector3(...mesh().verts[center]).applyMatrix4(mat)));
+        dab(w, center);
       }
-      if (w) this.show(o, mesh, w);
+      if (w) show(w);
     };
   }
 

@@ -147,6 +147,7 @@ nav button { flex: 1 1 0; min-width: 0; }
 nav button.brush { flex: none; padding: 0 4px; font-size: 14px; white-space: nowrap; }
 body:not(.brushing) nav > .brush, body.brushing nav > :not(.brush) { display: none; }
 input[type='range'] { flex: 3 1 0; min-width: 0; height: 38px; margin: 0 8px; accent-color: var(--mat); touch-action: none; }
+@media (max-width: 359px) { input[type='range'] { margin: 0 3px; } }
 nav hr { flex: none; width: 1px; height: auto; margin: 8px 1px; border: 0; background: var(--line); }
 
 main { grid-area: view; position: relative; overflow: hidden; background: var(--mat); }
