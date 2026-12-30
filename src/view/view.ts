@@ -81,6 +81,9 @@ export class View {
   private readonly paints = new Map<string, THREE.Material>();
   private readonly ray = new THREE.Raycaster();
   /** 앞과 오른쪽 참고 그림 */
+  /** 원근: 'auto' 는 참고 그림을 똑바로 볼 때만 끈다. 'on' 은 늘 켜고 'off' 는 늘 끈다 */
+  private lens = 'auto';
+  private refsAlways = false;
   private readonly refs: { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; show: boolean }[];
   private readonly sides = SIDES.map(([text]) => label(text));
   /** 가는 격자, 다섯 칸마다 굵은 격자, X 축, Z 축 */
@@ -130,8 +133,9 @@ export class View {
       this.flatten();
       this.render();
     });
-    // 그림에 맞춰 보다가 살짝 돌아가면 제자리로 되돌린다
+    // 그림에 맞춰 보다가 살짝 돌아가면 제자리로 되돌린다. 돌려도 보이는 그림은 사라지지 않으니 그대로 둔다
     this.orbit.addEventListener('end', () => {
+      if (this.refsAlways) return;
       const i = this.refSide(0.985);
       if (i >= 0) this.look(...REF_FROM[i]);
     });
@@ -169,7 +173,10 @@ export class View {
   }
 
   /** 설정대로 꾸민다. 격자와 글자는 배경이 밝으면 어둡게, 어두우면 밝게 바꾼다 */
-  setLook(look: { bg: string; grid: boolean; axes: boolean; dirs: boolean; marks: number }): void {
+  setLook(look: { bg: string; grid: boolean; axes: boolean; dirs: boolean; marks: number; lens: string; refsAlways: boolean }): void {
+    this.lens = look.lens;
+    this.refsAlways = look.refsAlways;
+    this.flatten();
     const bg = new THREE.Color(look.bg);
     const [r, g, b] = bg.toArray(); // 선형 값이라 그대로 밝기를 셈할 수 있다
     const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.35;
@@ -546,16 +553,17 @@ export class View {
     return this.refs.findIndex((r, i) => r.show && dir.dot(new THREE.Vector3(...REF_FROM[i])) > near);
   }
 
-  /** 참고 그림은 똑바로 볼 때만 보이고, 그동안은 원근을 없앤다 */
+  /** 참고 그림은 따로 켜지 않으면 똑바로 볼 때만 보이고, 그동안은 원근을 없앤다 */
   private flatten(): void {
     const side = this.refSide(1 - 1e-9);
-    this.refs.forEach((r, i) => (r.mesh.visible = i === side));
-    const fov = side < 0 ? FOV : FLAT;
+    this.refs.forEach((r, i) => (r.mesh.visible = this.refsAlways ? r.show : i === side));
+    const flat = this.lens === 'off' || (this.lens === 'auto' && side >= 0);
+    const fov = flat ? FLAT : FOV;
     if (fov === this.camera.fov) return;
     const { position } = this.camera;
     position.sub(this.orbit.target).multiplyScalar(spread(this.camera.fov) / spread(fov)).add(this.orbit.target);
     this.camera.fov = fov;
-    this.camera.near = side < 0 ? 0.01 : 0.2; // 멀리서 볼 때도 앞뒤를 또렷하게 가리도록
+    this.camera.near = flat ? 0.2 : 0.01; // 멀리서 볼 때도 앞뒤를 또렷하게 가리도록
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
   }

@@ -759,7 +759,7 @@ const openReduce = initReduce(store, view, fail);
 const settings = initSettings($('settings').querySelector('form')!, (s) => {
   document.documentElement.dataset.theme = s.text('theme');
   document.querySelector('meta[name=theme-color]')!.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--card'));
-  view.setLook({ bg: s.text('bg'), grid: s.on('grid'), axes: s.on('axes'), dirs: s.on('dirs'), marks: s.num('marks') });
+  view.setLook({ bg: s.text('bg'), grid: s.on('grid'), axes: s.on('axes'), dirs: s.on('dirs'), marks: s.num('marks'), lens: s.text('lens'), refsAlways: s.on('refsAlways') });
   view.gizmo.setSize(s.num('gizmo') * (touchFirst ? 1.15 : 0.8));
   view.orbit.rotateSpeed = s.num('orbit');
   Object.assign(SNAP, { move: s.num('snapMove'), turn: MathUtils.degToRad(s.num('snapTurn')) });
