@@ -3,7 +3,7 @@
  * 거울은 오브젝트 원점을 지나고 오브젝트 자신의 축을 따른다.
  */
 import { Euler, Quaternion } from 'three';
-import { compact, edgeKey, edgeVerts, meshEdges, type ElemMode, type Elems, type Face, type Mesh, type V3 } from './mesh';
+import { compact, edgeKey, edgeVerts, meshEdges, reversed, type ElemMode, type Elems, type Face, type Mesh, type V3 } from './mesh';
 import type { Obj } from './store';
 
 /** 0 X (좌우), 1 Y (위아래), 2 Z (앞뒤) */
@@ -138,7 +138,7 @@ export function symmetrize(m: Mesh, axis: Axis): Mesh {
       const b = f.v[(k + 1) % f.v.length];
       return [...(side(a) >= 0 ? [a] : []), ...(side(a) * side(b) < 0 ? [cut(a, b)] : [])];
     });
-    return [{ v, color: f.color }];
+    return [v.length === f.v.length && v.every((i, k) => i === f.v[k]) ? f : { v, color: f.color }];
   });
   const twin = new Map<number, number>();
   const other = (i: number): number => {
@@ -147,7 +147,7 @@ export function symmetrize(m: Mesh, axis: Axis): Mesh {
     if (j === undefined) twin.set(i, (j = verts.push(flip(verts[i], axis)) - 1));
     return j;
   };
-  return compact({ verts, faces: [...half, ...half.map((f) => ({ color: f.color, v: f.v.map(other).reverse() }))] });
+  return compact({ verts, faces: [...half, ...half.map((f) => reversed({ ...f, v: f.v.map(other) }))] });
 }
 
 /** 오브젝트를 월드 가운데(축 = 0) 건너편에 뒤집어 놓은 것 */
@@ -159,6 +159,6 @@ export function mirrorObj(o: Obj, axis: Axis): Obj {
     ...o,
     pos: flip(o.pos, axis),
     rot: [e.x, e.y, e.z],
-    mesh: { verts: o.mesh.verts.map((p) => flip(p, axis)), faces: o.mesh.faces.map((f) => ({ ...f, v: [...f.v].reverse() })) },
+    mesh: { verts: o.mesh.verts.map((p) => flip(p, axis)), faces: o.mesh.faces.map(reversed) },
   };
 }

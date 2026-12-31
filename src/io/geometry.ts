@@ -1,6 +1,7 @@
 /** 메시 ↔ Three.js 모양 */
 import * as THREE from 'three';
-import { compact, faceNormal, triangulate, type Face, type Mesh, type V3 } from '../core/mesh';
+import { compact, faceNormal, hasUv, reversed, triangulate, type Face, type Mesh, type V3 } from '../core/mesh';
+import { bake, painted, ready, SIZE } from '../core/paint';
 import type { Obj } from '../core/store';
 
 /** 면마다 각진 삼각형 모양. triFace[삼각형 번호] = 면 번호. order 는 면을 늘어놓는 순서 */
@@ -8,13 +9,16 @@ export function flatGeometry(m: Mesh, order = m.faces.map((_, i) => i)): { geo: 
   const size = order.reduce((n, i) => n + m.faces[i].v.length - 2, 0) * 9;
   const pos = new Float32Array(size);
   const normal = new Float32Array(size);
+  const uv = m.faces.some(hasUv) ? new Float32Array((size / 3) * 2).fill(-1) : null; // -1 은 칠할 자리가 없는 면
   const triFace: number[] = [];
   let at = 0;
   for (const i of order) {
     const n = faceNormal(m, m.faces[i]).toArray();
-    for (const tri of triangulate(m, m.faces[i])) {
+    const f = m.faces[i];
+    for (const tri of triangulate(m, f)) {
       triFace.push(i);
       for (const v of tri) {
+        if (uv && hasUv(f)) uv.set(f.uv!.slice(f.v.indexOf(v) * 2, f.v.indexOf(v) * 2 + 2), (at / 3) * 2);
         pos.set(m.verts[v], at);
         normal.set(n, at);
         at += 3;
@@ -24,6 +28,7 @@ export function flatGeometry(m: Mesh, order = m.faces.map((_, i) => i)): { geo: 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, at), 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(normal.subarray(0, at), 3));
+  if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv.subarray(0, (at / 3) * 2), 2));
   return { geo, triFace };
 }
 
@@ -33,8 +38,14 @@ export const colorName = (c: number): string => `color_${c.toString(16).padStart
 const bakeScale = (o: Obj): Obj => ({
   ...o,
   scale: [1, 1, 1],
-  mesh: { verts: o.mesh.verts.map((v) => v.map((n, i) => n * o.scale[i]) as V3), faces: o.scale[0] * o.scale[1] * o.scale[2] < 0 ? o.mesh.faces.map((f) => ({ ...f, v: [...f.v].reverse() })) : o.mesh.faces },
+  mesh: { verts: o.mesh.verts.map((v) => v.map((n, i) => n * o.scale[i]) as V3), faces: o.scale[0] * o.scale[1] * o.scale[2] < 0 ? o.mesh.faces.map(reversed) : o.mesh.faces },
 });
+
+function picture(rgba: Uint8ClampedArray<ArrayBuffer>, name: string): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array(rgba.buffer), SIZE, SIZE);
+  Object.assign(t, { name, colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, needsUpdate: true });
+  return t;
+}
 
 /** 내보낼 장면. 부모·자식 관계를 지킨다. 색 하나가 재질 하나가 되고, 재질은 오브젝트끼리 나눠 쓴다 */
 export function toScene(objects: Obj[]): THREE.Scene {
@@ -47,17 +58,20 @@ export function toScene(objects: Obj[]): THREE.Scene {
   };
   const nodes = new Map<number, THREE.Object3D>();
   for (const raw of objects) {
-    const o = raw.parent !== undefined || objects.some((x) => x.parent === raw.id) ? bakeScale(raw) : raw;
+    const flat = painted(raw) ? { ...raw, ...ready(raw) } : raw;
+    const o = raw.parent !== undefined || objects.some((x) => x.parent === raw.id) ? bakeScale(flat) : flat;
+    const skin = painted(o) ? new THREE.MeshStandardMaterial({ name: `paint_${o.id}`, map: picture(bake(o.mesh, o.paint), `paint_${o.id}`), roughness: 1, metalness: 0 }) : null;
     const colors = [...new Set(o.mesh.faces.map((f) => f.color))];
     const order = colors.flatMap((c) => o.mesh.faces.flatMap((f, i) => (f.color === c ? [i] : [])));
     const { geo, triFace } = flatGeometry(o.mesh, order);
+    if (!skin) geo.deleteAttribute('uv');
     let start = 0;
-    colors.forEach((c, slot) => {
+    if (!skin) colors.forEach((c, slot) => {
       const count = triFace.filter((f) => o.mesh.faces[f].color === c).length * 3;
       geo.addGroup(start, count, slot);
       start += count;
     });
-    const mesh = new THREE.Mesh(geo, colors.length === 1 ? material(colors[0]) : colors.map(material));
+    const mesh = new THREE.Mesh(geo, skin ?? (colors.length === 1 ? material(colors[0]) : colors.map(material)));
     mesh.name = o.name;
     mesh.position.set(...o.pos);
     mesh.rotation.set(...o.rot);

@@ -10,6 +10,8 @@ export interface Face {
   v: number[];
   /** 0xRRGGBB (sRGB) */
   color: number;
+  /** 꼭짓점마다 그림 위의 자리 [x, y] 0~1 을 이어 붙인 것. 왼쪽 위가 0 이다. v 와 개수가 다르면 옛것이라 쓰지 않는다 */
+  uv?: number[];
 }
 export interface Mesh {
   verts: V3[];
@@ -34,6 +36,10 @@ export function meshEdges(m: Mesh): ReadonlySet<string> {
   return edges;
 }
 export const triCount = (m: Mesh): number => m.faces.reduce((n, f) => n + f.v.length - 2, 0);
+
+export const hasUv = (f: Face): boolean => f.uv?.length === f.v.length * 2;
+/** 안팎을 뒤집는다 */
+export const reversed = (f: Face): Face => ({ ...f, v: [...f.v].reverse(), ...(f.uv && { uv: f.uv.flatMap((_, i) => (i % 2 ? [] : f.uv!.slice(-i - 2, -i || undefined))) }) });
 
 /** 뉴웰 방식 법선. 평평하지 않거나 오목한 면에도 쓸 수 있다. 넓이가 없으면 0 벡터 */
 export function faceNormal(m: Mesh, f: Face): Vector3 {

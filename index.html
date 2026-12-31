@@ -53,6 +53,7 @@
       <div class="group" role="group" aria-label="작업 모드">
         <button data-cmd="object" title="오브젝트 (Tab)">오브젝트</button>
         <button data-cmd="edit" title="편집 (Tab)">편집</button>
+        <button data-cmd="paint">색칠</button>
       </div>
       <span class="space"></span>
       <button data-cmd="undo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소"><svg class="i"><use href="#i-undo" /></svg></button>
@@ -172,6 +173,7 @@
         <dt>베벨</dt><dd>점을 고르면 꼭짓점을, 면을 고르면 그 둘레를 깎습니다</dd>
         <dt>삭제</dt><dd>점이나 선을 지우면 주변이 이어져 면으로 메워집니다. 구멍을 내려면 면을 골라 지우세요</dd>
         <dt>선 넣기</dt><dd>선 가까이를 누른 채 끌어 자리를 잡고 떼면, 모델을 한 바퀴 도는 선이 생깁니다</dd>
+        <dt>다시 펴기</dt><dd>모양을 고쳐서 칠한 그림이 늘어나 보이면, 도면을 지금 모양에 맞춰 새로 펼칩니다. 칠한 것은 따라옵니다</dd>
         <dt>회전 중심</dt><dd>팔을 어깨에서 돌리려면 편집에서 어깨 쪽 점을 고르고, 속성에서 고른 곳으로를 누릅니다</dd>
         <dt>값 고정</dt><dd>속성에서 위치, 회전, 크기의 자물쇠를 켜면, 움직여도 숫자는 그대로이고 모양만 바뀝니다</dd>
         <dt>한 몸 만들기</dt><dd>합친 뒤 맞닿는 면을 지우고, 양쪽 구멍의 둘레를 잇기로 이으면 살이 이어집니다</dd>
@@ -199,6 +201,11 @@
       <input id="brush-size" class="brush" type="range" min="25" max="160" value="70" aria-label="브러시 크기" title="브러시 크기" />
       <hr class="brush" />
       <button data-cmd="subdivide" class="brush">나누기</button>
+      <button data-cmd="paint-brush" class="paint">붓</button>
+      <button data-cmd="paint-erase" class="paint">지우개</button>
+      <button data-cmd="paint-pick" class="paint">색 뽑기</button>
+      <hr class="paint" />
+      <input id="paint-size" class="paint" type="range" min="2" max="80" value="14" aria-label="붓 크기" title="붓 크기" />
       <button data-cmd="tool-translate" title="이동 (G)" aria-label="이동"><svg class="i"><use href="#i-move" /></svg></button>
       <button data-cmd="tool-rotate" title="회전 (R)" aria-label="회전"><svg class="i"><use href="#i-rotate" /></svg></button>
       <button data-cmd="tool-scale" title="크기 (S)" aria-label="크기"><svg class="i"><use href="#i-scale" /></svg></button>
@@ -216,6 +223,7 @@
 
     <main>
       <canvas id="canvas" tabindex="0" aria-label="3D 작업 화면"></canvas>
+      <canvas id="plan" aria-label="펼친 도면" hidden></canvas>
       <div id="marquee" hidden></div>
       <div id="ring" hidden></div>
       <div id="float">
@@ -224,6 +232,11 @@
           <button data-cmd="edge" title="선 (2)">선</button>
           <button data-cmd="face" title="면 (3)">면</button>
           <button data-cmd="brush" title="브러시 (4)">브러시</button>
+        </div>
+        <div class="group" role="group" aria-label="칠할 곳" id="plan-modes" hidden>
+          <button data-cmd="plan-off">모델</button>
+          <button data-cmd="plan-on">도면</button>
+          <button data-cmd="plan-again">다시 펴기</button>
         </div>
         <div class="group"><button id="sym" popovertarget="sym-menu">대칭<b></b></button></div>
       </div>

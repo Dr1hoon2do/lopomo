@@ -6,6 +6,7 @@ import { replaceObj, type Obj, type Store } from '../core/store';
 import { keepValues, nonZero } from '../core/transform';
 import { ancestors, byId, outline, place, visibleObjs, withChildren } from '../core/tree';
 import type { Brush } from '../view/brush';
+import type { Painter } from '../view/painter';
 import type { View } from '../view/view';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -44,6 +45,7 @@ export class Panels {
     private readonly store: Store,
     private readonly view: View,
     private readonly brush: Brush,
+    private readonly painter: Painter,
     onColor: () => void,
   ) {
     const pick = (c: number): void => {
@@ -103,7 +105,19 @@ export class Panels {
     const editing = s.edit !== null;
     const press = (cmd: string, on: boolean): void => document.querySelector(`[data-cmd=${cmd}]`)!.setAttribute('aria-pressed', String(on));
     const disable = (cmd: string, off: boolean): void => void (document.querySelector<HTMLButtonElement>(`[data-cmd=${cmd}]`)!.disabled = off);
-    press('object', !editing);
+    const { painter } = this;
+    press('object', !editing && !painter.on);
+    press('paint', painter.on);
+    document.body.classList.toggle('painting', painter.on);
+    document.body.style.setProperty('--now', hex(this.color));
+    for (const t of ['brush', 'erase', 'pick']) press(`paint-${t}`, painter.tool === t);
+    press('plan-on', painter.flat);
+    press('plan-off', !painter.flat);
+    disable('plan-again', !o);
+    $('plan').hidden = !painter.flat;
+    $('plan-modes').hidden = !painter.on;
+    document.querySelector<HTMLElement>('[data-cmd=plan-again]')!.hidden = !painter.flat;
+    $('sym').parentElement!.hidden = painter.flat; // 도면에서는 거울 자리를 알 수 없다
     press('edit', editing);
     disable('edit', !o);
     $('elem-modes').hidden = !editing;
@@ -138,7 +152,7 @@ export class Panels {
     disable('undo', !this.store.canUndo);
     disable('redo', !this.store.canRedo);
     const chosen = editing ? s.elems.size : s.sel.size;
-    document.querySelector<HTMLElement>('[data-cmd=none]')!.hidden = !chosen || brushing;
+    document.querySelector<HTMLElement>('[data-cmd=none]')!.hidden = !chosen || brushing || painter.on;
     disable('extrude', !editing || !chosen);
     disable('duplicate', editing || !chosen);
     disable('loop', !editing || !chosen);

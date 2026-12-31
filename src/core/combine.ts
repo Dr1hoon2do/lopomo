@@ -1,6 +1,7 @@
 /** 오브젝트 합치기와 떼어내기 */
 import { Vector3 } from 'three';
-import { compact, deleteFaces, elemVerts, type Elems, type V3 } from './mesh';
+import { compact, deleteFaces, elemVerts, reversed, type Elems, type V3 } from './mesh';
+import { BLANK, relayout, type Paint } from './paint';
 import { moveOrigin } from './pair';
 import { replaceObj, type Obj } from './store';
 import { ancestors, byId, mapVerts, objMatrix, removeObjs } from './tree';
@@ -11,13 +12,18 @@ export function combine(objects: Obj[], ids: ReadonlySet<number>, into: number):
   const target = all.get(into)!;
   const verts = [...target.mesh.verts];
   const faces = [...target.mesh.faces];
+  const paints: (Paint | undefined)[] = faces.map(() => target.paint);
   for (const o of objects) {
     if (o.id === into || !ids.has(o.id)) continue;
     const mat = objMatrix(target).invert().multiply(objMatrix(o));
     const base = verts.length;
     const turn = mat.determinant() < 0;
     verts.push(...mapVerts(o.mesh.verts, mat));
-    for (const f of o.mesh.faces) faces.push({ ...f, v: (turn ? [...f.v].reverse() : f.v).map((i) => i + base) });
+    for (const f of o.mesh.faces) {
+      const g = turn ? reversed(f) : f;
+      faces.push({ ...g, v: g.v.map((i) => i + base) });
+      paints.push(o.paint);
+    }
   }
   const up = ancestors(all, into);
   // 함께 합치는 것의 자식이면 그 위로 올라가 붙는다 (자기 자식에게 붙으면 고리가 된다)
@@ -25,7 +31,9 @@ export function combine(objects: Obj[], ids: ReadonlySet<number>, into: number):
   const gone = new Set([...ids].filter((id) => id !== into));
   const kept = objects.map((o) => (o.parent !== undefined && gone.has(o.parent) ? { ...o, parent: into } : o));
   // 짝에는 합친 부위가 이미 따로 있으므로 연결을 끊는다
-  return removeObjs(replaceObj(kept, into, { mesh: { verts, faces }, parent, pair: undefined }), gone);
+  const mesh = { verts, faces };
+  const look = paints.some((p) => p && p !== BLANK) ? relayout(mesh, target.scale, (i) => paints[i]) : { mesh };
+  return removeObjs(replaceObj(kept, into, { ...look, parent, pair: undefined }), gone);
 }
 
 /** 고른 면을 새 오브젝트로 떼어 원래 것의 자식으로 둔다. 회전 중심은 잘린 자리다 (팔이면 어깨) */

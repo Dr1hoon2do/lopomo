@@ -7,6 +7,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { edgeVerts, elemVerts, faceEdges, meshEdges, type ElemMode, type Mesh } from '../core/mesh';
 import { twins, type Axes, type Axis } from '../core/mirror';
+import { BLANK, PER_ROW, SIZE, TILE, type Paint } from '../core/paint';
 import { mirrorAt } from '../core/pair';
 import type { Obj, State } from '../core/store';
 import { pivotOf, selectedPoints } from '../core/transform';
@@ -23,6 +24,8 @@ interface Part {
   triFace: number[];
   /** 모든 선. 고를 때마다 다시 만들지 않는다 */
   edges?: THREE.BufferGeometry;
+  /** 칠한 그림과, 지금 거기 올라가 있는 것 */
+  skin?: { map: THREE.DataTexture; paint: Paint };
 }
 /** 바닥에 적는 방향. [글자, 축, 부호] */
 const SIDES = [['앞', 2, 1], ['뒤', 2, -1], ['오른쪽', 0, 1], ['왼쪽', 0, -1]] as const;
@@ -60,6 +63,8 @@ const FOV = 45;
 const FLAT = 4;
 const spread = (fov: number): number => Math.tan(THREE.MathUtils.degToRad(fov / 2));
 
+const EMPTY = new Uint8Array(TILE * TILE * 4);
+
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
 
 export class View {
@@ -73,6 +78,8 @@ export class View {
   hideGizmo = false;
   /** 고른 모델의 모양이 잘 보이게 선과 기즈모를 치우고 둘러싼 상자만 그린다 */
   plain = false;
+  /** 색칠하는 동안에는 모델만 보여 준다 */
+  bare = false;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly parts = new Map<number, Part>();
@@ -80,6 +87,7 @@ export class View {
   /** 덧그리는 재질. 버렸다 다시 만들면 끄는 동안 매번 셰이더를 컴파일해서 느려진다 */
   private readonly paints = new Map<string, THREE.Material>();
   private readonly ray = new THREE.Raycaster();
+  private readonly stamp = new THREE.DataTexture(new Uint8Array(EMPTY), TILE, TILE);
   /** 앞과 오른쪽 참고 그림 */
   /** 원근: 'auto' 는 참고 그림을 똑바로 볼 때만 끈다. 'on' 은 늘 켜고 'off' 는 늘 끈다 */
   private lens = 'auto';
@@ -204,12 +212,13 @@ export class View {
         p.mesh.geometry.dispose();
         p.edges?.dispose();
         p.mesh.material.dispose();
+        p.skin?.map.dispose();
         this.parts.delete(id);
       }
     for (const o of shown) this.syncPart(o);
     const box = this.placeSides();
     this.drawOverlay(s, sym);
-    if (s.edit === null && s.sel.size && !this.plain) {
+    if (s.edit === null && s.sel.size && !this.plain && !this.bare) {
       const at = new THREE.Vector3(...mirrorAt(s.objects, [...s.sel].at(-1)!));
       box.expandByPoint(at);
       for (const axis of sym) this.overlay.add(this.mirrorPlane(box, axis, at.getComponent(axis)));
@@ -256,6 +265,7 @@ export class View {
       p.triFace = triFace;
       p.src = o.mesh;
     }
+    this.syncSkin(p, o.paint);
     const m = p.mesh.material;
     if (m.transparent !== this.xray) {
       Object.assign(m, { transparent: this.xray, opacity: this.xray ? 0.45 : 1, depthWrite: !this.xray });
@@ -263,6 +273,44 @@ export class View {
     }
     p.mesh.matrix.copy(objMatrix(o));
     p.mesh.matrixWorld.copy(p.mesh.matrix);
+  }
+
+  /** 칠한 그림을 면 색 위에 덮는다. 바뀐 타일만 그래픽 메모리로 보낸다 */
+  private syncSkin(p: Part, paint: Paint | undefined): void {
+    if (!p.skin) {
+      if (!paint?.some((t) => t)) return;
+      const map = new THREE.DataTexture(new Uint8Array(SIZE * SIZE * 4), SIZE, SIZE);
+      Object.assign(map, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, needsUpdate: true });
+      p.skin = { map, paint: BLANK };
+      p.mesh.material.onBeforeCompile = (s) => {
+        s.uniforms.skin = { value: map };
+        s.vertexShader = s.vertexShader.replace('void main() {', 'varying vec2 vSkin;\nvoid main() {\nvSkin = uv;');
+        // 붓이 색을 섞는 것과 같게 sRGB 값에서 덮는다. 칠할 자리가 없는 면은 uv 가 음수다
+        s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec2 vSkin;\nuniform sampler2D skin;\nvoid main() {').replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          vec4 dye = texture2D(skin, vSkin);
+          if (vSkin.x >= 0.0) diffuseColor.rgb = sRGBTransferEOTF(vec4(sRGBTransferOETF(vec4(diffuseColor.rgb, 1.0)).rgb * (1.0 - dye.a) + dye.rgb, 1.0)).rgb;`,
+        );
+      };
+      p.mesh.material.customProgramCacheKey = () => 'skin';
+      p.mesh.material.needsUpdate = true;
+    }
+    const { map, paint: old } = p.skin;
+    const now = paint ?? BLANK;
+    if (now === old) return;
+    p.skin.paint = now;
+    const all = map.image.data as Uint8Array;
+    const changed = [...now.keys()].filter((i) => now[i] !== old[i]);
+    for (const i of changed) {
+      const [x, y] = [(i % PER_ROW) * TILE, Math.floor(i / PER_ROW) * TILE];
+      const tile = now[i] ?? EMPTY;
+      for (let r = 0; r < TILE; r++) all.set(tile.subarray(r * TILE * 4, (r + 1) * TILE * 4), ((y + r) * SIZE + x) * 4);
+      if (changed.length > 60) continue;
+      this.stamp.image.data!.set(tile);
+      this.renderer.copyTextureToTexture(this.stamp, map, null, new THREE.Vector2(x, y));
+    }
+    if (changed.length > 60) map.needsUpdate = true;
   }
 
   private paint(key: string, make: () => THREE.Material): THREE.Material {
@@ -318,6 +366,7 @@ export class View {
     const kept = new Set([...this.parts.values()].map((p) => p.edges));
     this.overlay.traverse((o) => void (!kept.has((o as THREE.Mesh).geometry) && (o as THREE.Mesh).geometry?.dispose()));
     this.overlay.clear();
+    if (this.bare) return;
     for (const o of s.objects) {
       const editing = o.id === s.edit;
       if (!editing && !s.sel.has(o.id)) continue;
@@ -368,7 +417,7 @@ export class View {
   }
 
   placeGizmo(s: State): void {
-    const at = this.hideGizmo || this.plain ? null : pivotOf(s);
+    const at = this.hideGizmo || this.plain || this.bare ? null : pivotOf(s);
     if (!at) return void this.gizmo.detach();
     this.pivot.position.copy(at);
     this.pivot.scale.set(1, 1, 1);
@@ -418,6 +467,15 @@ export class View {
   pickObject(x: number, y: number): number | null {
     this.rayAt(x, y);
     return this.ray.intersectObjects([...this.parts.values()].map((p) => p.mesh), false)[0]?.object.userData.id ?? null;
+  }
+
+  /** 화면의 점에서 맨 앞에 보이는 것. tri 는 그 오브젝트의 몇 번째 삼각형인지 */
+  hitTop(x: number, y: number): { id: number; face: number; tri: number; p: THREE.Vector3; uv?: THREE.Vector2 } | null {
+    this.rayAt(x, y);
+    const hit = this.ray.intersectObjects([...this.parts.values()].map((p) => p.mesh), false)[0];
+    if (!hit) return null;
+    const { id } = hit.object.userData as { id: number };
+    return { id, face: this.parts.get(id)!.triFace[hit.faceIndex!], tri: hit.faceIndex!, p: hit.point, uv: hit.uv };
   }
 
   private hit(o: Obj, x: number, y: number): { face: number; p: THREE.Vector3 } | null {

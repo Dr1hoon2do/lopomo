@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { triCount } from '../core/mesh';
 import { simplify } from '../core/simplify';
+import { SIZE } from '../core/paint';
 import type { Obj } from '../core/store';
 import { fromScene, keepPolygons, toScene } from './geometry';
 import { fromObj, toObj } from './obj';
@@ -14,8 +15,9 @@ export type ExportFormat = 'glb' | 'fbx' | 'obj' | 'stl';
 
 export async function exportAs(format: ExportFormat, objects: Obj[], name: string): Promise<OutFile[]> {
   if (format === 'obj') {
-    const { obj, mtl } = toObj(objects, `${name}.mtl`);
-    return [{ name: `${name}.obj`, data: obj }, { name: `${name}.mtl`, data: mtl }];
+    const { obj, mtl, pictures } = toObj(objects, `${name}.mtl`);
+    const png = pictures.length ? (await import('@comfyorg/fbx-exporter-three')).encodeRGBA8PNG : null;
+    return [{ name: `${name}.obj`, data: obj }, { name: `${name}.mtl`, data: mtl }, ...pictures.map((p) => ({ name: `${p.name}.png`, data: png!(p.rgba, SIZE, SIZE) }))];
   }
   const scene = toScene(objects);
   const file = (data: BlobPart): OutFile[] => [{ name: `${name}.${format}`, data }];

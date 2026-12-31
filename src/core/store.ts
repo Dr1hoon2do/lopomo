@@ -1,6 +1,7 @@
 /** 편집 상태와 실행 취소. 상태는 불변이라 기록은 참조만 쌓는다 */
 import type { ElemMode, Elems, Mesh, V3 } from './mesh';
 import { twins, type Axes } from './mirror';
+import { keepPaint, type Paint } from './paint';
 import { syncPairs } from './pair';
 import { visibleObjs, withChildren } from './tree';
 
@@ -12,6 +13,8 @@ export interface Obj {
   rot: V3;
   scale: V3;
   mesh: Mesh;
+  /** 칠한 그림. 면의 uv 가 이 그림의 자리다 */
+  paint?: Paint;
   /** 화면에서 자식까지 숨겼다. 숨긴 것은 선택할 수 없다. 보이는지는 visibleObjs 로 본다 */
   hidden?: boolean;
   /** 부모의 id. 부모가 움직이면 따라간다 */
@@ -66,7 +69,8 @@ export class Store {
     this.emit(false);
   }
   private paired(s: State): State {
-    const objects = syncPairs(this.history[this.at].objects, s);
+    const before = this.history[this.at].objects;
+    const objects = syncPairs(before, { ...s, objects: keepPaint(before, s.objects) });
     return objects === s.objects ? s : { ...s, objects };
   }
 

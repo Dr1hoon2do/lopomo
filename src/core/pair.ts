@@ -3,7 +3,7 @@
  * 거울이 어디 있는지는 적어 두지 않고 바뀌기 전 두 오브젝트의 자리에서 알아낸다. 그래서 몸통을 옮기거나 돌려도 짝이 어긋나지 않는다
  */
 import { Quaternion, Vector3 } from 'three';
-import type { Mesh, V3 } from './mesh';
+import { reversed, type Mesh, type V3 } from './mesh';
 import { flip, mirrorObj, type Axes, type Axis } from './mirror';
 import { replaceObj, type Obj, type State } from './store';
 import { ancestors, byId, objMatrix, place, samePlace, tops, toRot, turnOf, withChildren } from './tree';
@@ -14,7 +14,7 @@ export const matesOf = (objects: Obj[], o: Obj): Obj[] => (o.pair ? objects.filt
 
 const flipMesh = (m: Mesh, axes: Axes): Mesh => ({
   verts: m.verts.map((v) => axes.reduce(flip, v)),
-  faces: axes.length % 2 ? m.faces.map((f) => ({ ...f, v: [...f.v].reverse() })) : m.faces,
+  faces: axes.length % 2 ? m.faces.map(reversed) : m.faces,
 });
 
 /** a 가 a0 에서 a1 로 움직일 때 짝 b 가 갈 자리 */
@@ -51,7 +51,8 @@ export function syncPairs(before: Obj[], s: State): Obj[] {
       if (!b0) continue;
       const mesh = a.mesh === a0.mesh ? b.mesh : flipMesh(a.mesh, xor(a.pair.side, b.pair!.side));
       const go = !samePlace(a, a0) && samePlace(b, b0); // 짝도 이미 움직였으면 (함께 골랐거나 부모를 따라갔으면) 그대로 둔다
-      if (go || mesh !== b.mesh) moved.set(b.id, { ...b, ...(go ? follow(a0, a, b) : {}), mesh });
+      const paint = a.paint === a0.paint ? b.paint : a.paint;
+      if (go || mesh !== b.mesh || paint !== b.paint) moved.set(b.id, { ...b, ...(go ? follow(a0, a, b) : {}), mesh, paint });
     }
     if (moved.size) objects = place(objects, moved);
   }

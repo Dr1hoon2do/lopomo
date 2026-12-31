@@ -10,6 +10,7 @@ import { selectLoops } from './core/loop';
 import { mergeVerts } from './core/merge';
 import { combine, separate } from './core/combine';
 import { isSymmetric, lead, pairExtruded, symmetrize, twins, type Axes, type Axis } from './core/mirror';
+import { clearFaces, keepUv, painted, relayout } from './core/paint';
 import { matesOf, mirrorCopy, moveOrigin, setParent } from './core/pair';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
@@ -25,6 +26,8 @@ import { initRefs } from './ui/refs';
 import { initSettings } from './ui/settings';
 import { Brush, type Tool } from './view/brush';
 import { Modal, SNAP } from './view/modal';
+import { Painter, type PaintTool } from './view/painter';
+import { Plan } from './view/plan';
 import { View } from './view/view';
 
 const store = new Store();
@@ -37,7 +40,12 @@ const live = (t: string | null): void => {
 };
 const modal = new Modal(store, view, $('shield'), $('modal-bar'), live);
 const brush = new Brush(store, view, $('ring'), live, (t) => toast(t));
-const panels = new Panels(store, view, brush, paint);
+const painter = new Painter(store, view, $('ring'), (color) => {
+  panels.color = color;
+  setPaintTool('brush'); // 뽑은 색으로 바로 칠하게 한다
+});
+const plan = new Plan($<HTMLCanvasElement>('plan'), painter, () => (store.active ? painter.lay(store.active) : null));
+const panels = new Panels(store, view, brush, painter, paint);
 
 // ── 알림과 상태 줄 ──────────────────────────────────────────
 
@@ -60,7 +68,8 @@ function showStatus(): void {
   $('status').classList.toggle('live', modalText !== null);
   const kind = { vert: '점', edge: '선', face: '면' }[s.mode];
   $('status').textContent =
-    brush.active ? modalText ?? HINTS[brush.tool]
+    painter.on ? ''
+    : brush.active ? modalText ?? HINTS[brush.tool]
     : store.origin && modalText === null ? '회전 중심 옮기는 중'
     : touchFirst ? modalText ?? (s.edit !== null ? `${kind} ${s.elems.size}개` : s.sel.size ? `${s.sel.size}개 선택` : '')
     : modalText !== null ? `${modalText}    X Y Z 축 고정, 숫자 입력, Ctrl 눈금 맞춤, 클릭 확정, Esc 취소`
@@ -96,7 +105,9 @@ addEventListener('visibilitychange', () => {
 store.onChange((saved) => {
   if (saved) queueSave();
   if (brush.active && !brush.busy && store.state.elems.size) return store.select({ elems: new Set() }); // 실행 취소 등으로 선택이 돌아와도 브러시는 쓰지 않는다
+  if (painter.on && store.state.edit !== null) painter.on = painter.flat = view.bare = false; // 실행 취소로 편집하던 때로 돌아갔다
   view.sync(store.state, store.sym);
+  if (painter.flat) plan.queue();
   panels.sync();
   showStatus();
 });
@@ -110,18 +121,42 @@ function add(shape: string): void {
   store.commit({ objects: [...store.state.objects, o], sel: new Set([o.id]), edit: null, elems: new Set() });
 }
 
+function setPaint(on: boolean): void {
+  painter.on = view.bare = on;
+  if (!on) painter.flat = false;
+  store.origin = false;
+  store.select({ edit: null, elems: new Set() });
+}
+
+function setPaintTool(tool: PaintTool): void {
+  painter.tool = tool;
+  painter.color = panels.color;
+  panels.sync();
+}
+
+/** 도면은 하나씩 편다. 고른 것이 없으면 처음 것 */
+function setPlan(on: boolean): void {
+  painter.flat = on;
+  if (on && !store.active) store.select({ sel: new Set(visibleObjs(store.state.objects).slice(0, 1).map((o) => o.id)) });
+  panels.sync(); // 도면이 보여야 크기를 안다
+  if (on) plan.fit();
+}
+
 function paint(): void {
+  if (painter.on) return setPaintTool('brush');
   const s = store.state;
   const color = panels.color;
+  const fill = (x: Obj, faces: ReadonlySet<string>): Partial<Obj> => ({ mesh: paintFaces(x.mesh, faces, color), ...(x.paint && { paint: clearFaces(x.paint, x.mesh, faces) }) });
   const o = store.editing;
   if (o) {
     const faces = store.withTwins(o.mesh, 'face', convertElems(o.mesh, s.mode, 'face', s.elems));
-    if (faces.size) store.commit({ objects: replaceObj(s.objects, o.id, { mesh: paintFaces(o.mesh, faces, color) }) });
+    if (faces.size) store.commit({ objects: replaceObj(s.objects, o.id, fill(o, faces)) });
     else if (s.elems.size) toast('색은 면에 칠합니다. 면을 이루는 점이나 선을 모두 고르거나 면 선택으로 바꾸세요.');
-  } else if (s.sel.size) store.commit({ objects: s.objects.map((x) => (s.sel.has(x.id) ? { ...x, mesh: paintFaces(x.mesh, allElems(x.mesh, 'face'), color) } : x)) });
+  } else if (s.sel.size) store.commit({ objects: s.objects.map((x) => (s.sel.has(x.id) ? { ...x, ...fill(x, allElems(x.mesh, 'face')) } : x)) });
 }
 
 function setEdit(on: boolean): void {
+  painter.on = painter.flat = view.bare = false;
   const o = store.active;
   if (on && o) store.select({ edit: o.id, sel: new Set([o.id]), elems: new Set() });
   else if (!on) store.select({ edit: null, elems: new Set() });
@@ -281,7 +316,9 @@ function makeSymmetric(): void {
   const from = axes.map((i) => SIDES[i]).join(', ');
   const mesh = axes.reduce(symmetrize, o.mesh);
   if (!mesh.faces.length) return toast(`${from} 절반에 면이 없어서 맞출 수 없습니다.`);
-  store.commit({ objects: replaceObj(store.state.objects, o.id, { mesh }), elems: new Set() });
+  // 양쪽이 그림의 같은 자리를 쓰면 한쪽만 칠할 수 없으므로 자리를 나눈다
+  const look = painted(o) ? relayout(keepUv(o.mesh, mesh, o.paint), o.scale, () => o.paint) : { mesh };
+  store.commit({ objects: replaceObj(store.state.objects, o.id, look), elems: new Set() });
   store.setSym(axes);
   toast(`${from} 모양을 반대쪽에 그대로 옮겼습니다.`);
 }
@@ -452,6 +489,13 @@ function setTool(mode: 'translate' | 'rotate' | 'scale'): void {
 const COMMANDS: Record<string, () => void> = {
   object: () => setEdit(false),
   edit: () => setEdit(true),
+  paint: () => setPaint(!painter.on),
+  'paint-brush': () => setPaintTool('brush'),
+  'paint-erase': () => setPaintTool('erase'),
+  'paint-pick': () => setPaintTool('pick'),
+  'plan-off': () => setPlan(false),
+  'plan-on': () => setPlan(true),
+  'plan-again': () => painter.layAgain(),
   vert: () => setMode('vert'),
   edge: () => setMode('edge'),
   face: () => setMode('face'),
@@ -594,6 +638,12 @@ size.oninput = () => {
   brush.showRing(new Vector2(canvas.clientWidth / 2, canvas.clientHeight / 2));
 };
 size.onchange = () => brush.showRing(null);
+const paintSize = $<HTMLInputElement>('paint-size');
+paintSize.oninput = () => {
+  painter.size = paintSize.valueAsNumber;
+  painter.showRing(new Vector2(canvas.clientWidth / 2, canvas.clientHeight / 2));
+};
+paintSize.onchange = () => painter.showRing(null);
 
 // ── 키보드 ─────────────────────────────────────────────────
 // 한글 입력 상태에서도 되도록 글자(key)가 아니라 자리(code)로 본다
@@ -616,7 +666,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     return modal.key(e);
   }
-  if (view.gizmo.dragging || brush.busy) return;
+  if (view.gizmo.dragging || brush.busy || painter.busy) return;
   const target = e.target as HTMLElement;
   if (target.matches('input, select') || document.querySelector(':popover-open')) return;
   if (e.code === 'Tab') {
@@ -626,6 +676,7 @@ addEventListener('keydown', (e) => {
     return setEdit(store.state.edit === null);
   }
   const run = KEYS[`${e.ctrlKey || e.metaKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.code}`];
+  if (painter.on && !/^(Ctrl|Numpad|Tab$|KeyF$)/.test(`${e.ctrlKey || e.metaKey ? 'Ctrl' : e.code}`)) return; // 옮기거나 지우는 키는 고른 것이 보이지 않아서 막는다
   if (!run || (e.repeat && !/KeyZ|KeyY/.test(e.code))) return;
   e.preventDefault();
   run();
@@ -686,6 +737,8 @@ function releaseAll(): void {
   fingers.clear();
   dropPress();
   brush.cancel();
+  painter.cancel();
+  plan.release();
   view.release();
 }
 /** 기즈모를 잡은 손가락. 그동안 다른 손가락이 닿아도 튀지 않게 막는다 */
@@ -703,14 +756,17 @@ addEventListener('visibilitychange', () => document.hidden && releaseAll());
 
 // 시점 조작보다 먼저 받아서, 한 손가락이 시점을 돌릴지 정한다. 두 손가락 시점 조작은 언제나 된다
 canvas.addEventListener('pointerdown', (e) => {
-  const own = brush.active ? brush.down(e) : panels.box;
+  const own = painter.on ? painter.down(e) : brush.active ? brush.down(e) : panels.box;
   view.orbit.touches.ONE = own ? null : TOUCH.ROTATE;
 }, true);
 canvas.addEventListener('pointerdown', (e) => {
   canvas.focus();
   fingers.add(e.pointerId);
-  if (fingers.size > 1) brush.cancel();
-  if (brush.active) return;
+  if (fingers.size > 1) {
+    brush.cancel();
+    painter.cancel();
+  }
+  if (brush.active || painter.on) return;
   if (e.button !== 0 || fingers.size > 1) return dropPress(); // 두 번째 손가락이 닿으면 시점 조작이다
   press = { ...local(e), far: false, handle: view.gizmo.dragging };
   canvas.setPointerCapture(e.pointerId);

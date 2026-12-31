@@ -1,6 +1,6 @@
 /** 선택한 것을 옮기고 돌리고 키운다. 기즈모와 G/R/S 가 같은 함수를 쓴다 */
 import { Vector3, type Quaternion } from 'three';
-import { elemVerts, type V3 } from './mesh';
+import { elemVerts, reversed, type V3 } from './mesh';
 import { moveVerts, type Axes } from './mirror';
 import { matesOf, moveOrigin, syncPairs } from './pair';
 import { replaceObj, type Obj, type State } from './store';
@@ -31,7 +31,7 @@ export function keepValues(before: Obj[], s: State, picked: Obj[], keep: Keep): 
     // 90도씩 돌릴 때 끝자리 오차가 쌓이지 않게 반올림한다
     const verts = mapVerts(o.mesh.verts, all).map((v) => v.map((n) => Math.round(n * 1e9) / 1e9) as V3);
     // 크기를 음수로 뒤집은 몫이 점으로 옮겨 가면 면도 뒤집어야 안팎이 바뀌지 않는다
-    const faces = all.determinant() < 0 ? o.mesh.faces.map((f) => ({ ...f, v: [...f.v].reverse() })) : o.mesh.faces;
+    const faces = all.determinant() < 0 ? o.mesh.faces.map(reversed) : o.mesh.faces;
     return { ...to, mesh: { verts, faces } };
   });
   return { ...s, objects };
