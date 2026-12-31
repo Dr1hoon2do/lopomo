@@ -81,7 +81,7 @@ h1 { margin: 0 14px 0 8px; font-size: 19px; font-weight: 800; letter-spacing: -0
 .group button { min-height: 36px; }
 /* 고르는 버튼은 글자, 도구 버튼은 그림 */
 .i { flex: none; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-header button, nav button, #float button, #tabs button, #outliner button + button { display: grid; place-items: center; min-width: 42px; min-height: 38px; padding: 0; }
+header button, nav button, #float button, #tabs button, #outliner .fold, #outliner .eye { display: grid; place-items: center; min-width: 42px; min-height: 38px; padding: 0; }
 header button, #float button { padding: 0 7px; }
 .wide { display: none; }
 .space { flex: 1; }
@@ -212,7 +212,11 @@ body[data-sheet='list'] section[data-sheet='list'], body[data-sheet='props'] sec
 #pair button { flex: none; background: var(--well); }
 .name + .name { margin-top: 6px; }
 #parent { width: 100%; min-width: 0; height: 42px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; font-size: 16px; }
-#outliner button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+#outliner:has(.fold) li:not(:has(.fold)) { padding-left: calc(var(--depth) * 16px + 40px); }
+#outliner .fold { min-width: 38px; }
+#outliner .fold[aria-expanded='false'] .i { transform: rotate(-90deg); }
+#outliner .holds { background: var(--pick); color: var(--on-pick); }
+#outliner .obj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .name { display: grid; grid-template-columns: 38px 1fr; align-items: center; gap: 6px; }
 #numbers { display: grid; grid-template-columns: 58px repeat(3, 1fr); align-items: center; gap: 6px; margin-top: 6px; }
 #numbers button { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 0; font-size: 13px; }

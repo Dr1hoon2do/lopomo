@@ -4,7 +4,7 @@ import type { V3 } from '../core/mesh';
 import { matesOf } from '../core/pair';
 import { replaceObj, type Obj, type Store } from '../core/store';
 import { keepValues, nonZero } from '../core/transform';
-import { outline, place, withChildren } from '../core/tree';
+import { ancestors, byId, outline, place, withChildren } from '../core/tree';
 import type { Brush } from '../view/brush';
 import type { View } from '../view/view';
 
@@ -37,6 +37,8 @@ export class Panels {
   private readonly inputs: { el: HTMLInputElement; key: 'pos' | 'rot' | 'scale'; i: number }[] = [];
   private shown: Obj[] | null = null;
   private shownSel: ReadonlySet<number> | null = null;
+  /** 목록에서 접어 둔 부모 */
+  private readonly folded = new Set<number>();
 
   constructor(
     private readonly store: Store,
@@ -177,11 +179,28 @@ export class Panels {
     parent.disabled = !o;
     parent.replaceChildren(new Option('없음', ''), ...rows.filter((r) => !inside.has(r.o)).map((r) => new Option(r.o.name, String(r.o.id))));
     parent.value = String(o?.parent ?? '');
+    const all = byId(s.objects);
+    const parents = new Set(s.objects.map((q) => q.parent));
+    const holds = new Set([...s.sel].flatMap((id) => ancestors(all, id))); // 접어도 고른 것이 어디 있는지 보이게
+    const open = rows.filter((r) => !ancestors(all, r.o.id).some((a) => this.folded.has(a)));
     $('outliner').replaceChildren(
-      ...rows.map(({ o, depth }, row) => {
+      ...open.map(({ o, depth }, row) => {
         const li = document.createElement('li');
         li.style.setProperty('--depth', String(Math.min(depth, 6)));
-        const b = Object.assign(document.createElement('button'), { textContent: o.name });
+        if (parents.has(o.id)) {
+          const shut = this.folded.has(o.id);
+          const fold = Object.assign(document.createElement('button'), { className: 'fold', ariaLabel: `${o.name} ${shut ? '펼치기' : '접기'}`, title: shut ? '펼치기' : '접기', ariaExpanded: String(!shut) });
+          fold.classList.toggle('holds', shut && holds.has(o.id));
+          fold.append(icon('fold'));
+          fold.onclick = () => {
+            if (!this.folded.delete(o.id)) this.folded.add(o.id);
+            this.shown = null;
+            this.listObjects();
+            ($('outliner').children[row].firstChild as HTMLElement).focus();
+          };
+          li.append(fold);
+        }
+        const b = Object.assign(document.createElement('button'), { className: 'obj', textContent: o.name });
         b.ariaPressed = String(s.sel.has(o.id));
         b.disabled = !!o.hidden;
         b.onclick = (e) => {
@@ -190,9 +209,9 @@ export class Panels {
           if (add && s.sel.has(o.id)) sel.delete(o.id);
           else sel.add(o.id);
           this.store.select({ sel, edit: null, elems: new Set() });
-          ($('outliner').children[row].firstChild as HTMLElement).focus();
+          $('outliner').children[row].querySelector<HTMLElement>('.obj')!.focus();
         };
-        const eye = Object.assign(document.createElement('button'), { ariaLabel: `${o.name} ${o.hidden ? '보이기' : '숨기기'}`, title: o.hidden ? '보이기' : '숨기기' });
+        const eye = Object.assign(document.createElement('button'), { className: 'eye', ariaLabel: `${o.name} ${o.hidden ? '보이기' : '숨기기'}`, title: o.hidden ? '보이기' : '숨기기' });
         eye.append(icon(o.hidden ? 'hidden' : 'view'));
         eye.onclick = () => {
           this.store.setHidden(o.id, !o.hidden);
