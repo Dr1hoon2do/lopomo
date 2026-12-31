@@ -2,6 +2,7 @@
 import type { ElemMode, Elems, Mesh, V3 } from './mesh';
 import { twins, type Axes } from './mirror';
 import { syncPairs } from './pair';
+import { visibleObjs, withChildren } from './tree';
 
 export interface Obj {
   id: number;
@@ -11,7 +12,7 @@ export interface Obj {
   rot: V3;
   scale: V3;
   mesh: Mesh;
-  /** 화면에서 숨겼다. 숨긴 것은 선택할 수 없다 */
+  /** 화면에서 자식까지 숨겼다. 숨긴 것은 선택할 수 없다. 보이는지는 visibleObjs 로 본다 */
   hidden?: boolean;
   /** 부모의 id. 부모가 움직이면 따라간다 */
   parent?: number;
@@ -99,7 +100,7 @@ export class Store {
 
   /** 저장본으로 시작한다. 실행 취소로 그 이전에 갈 수 없다 */
   reset(objects: Obj[]): void {
-    this.state = { objects, sel: new Set(objects.filter((o) => !o.hidden).slice(-1).map((o) => o.id)), edit: null, mode: 'face', elems: new Set() };
+    this.state = { objects, sel: new Set(visibleObjs(objects).slice(-1).map((o) => o.id)), edit: null, mode: 'face', elems: new Set() };
     this.history = [this.state];
     this.at = 0;
     this.emit(false);
@@ -122,9 +123,9 @@ export class Store {
   }
   setHidden(id: number, hidden: boolean): void {
     const s = this.state;
-    const sel = new Set(s.sel);
-    if (hidden) sel.delete(id);
-    const leave = hidden && s.edit === id;
+    const gone = new Set(hidden ? withChildren(s.objects, new Set([id])).map((o) => o.id) : []);
+    const sel = new Set([...s.sel].filter((i) => !gone.has(i)));
+    const leave = s.edit !== null && gone.has(s.edit);
     this.commit({ objects: replaceObj(s.objects, id, { hidden }), sel, ...(leave ? { edit: null, elems: new Set<string>() } : {}) });
   }
   nextId(): number {

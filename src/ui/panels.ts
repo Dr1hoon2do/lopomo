@@ -4,7 +4,7 @@ import type { V3 } from '../core/mesh';
 import { matesOf } from '../core/pair';
 import { replaceObj, type Obj, type Store } from '../core/store';
 import { keepValues, nonZero } from '../core/transform';
-import { ancestors, byId, outline, place, withChildren } from '../core/tree';
+import { ancestors, byId, outline, place, visibleObjs, withChildren } from '../core/tree';
 import type { Brush } from '../view/brush';
 import type { View } from '../view/view';
 
@@ -170,6 +170,7 @@ export class Panels {
     this.shownSel = s.sel;
     const rows = outline(s.objects);
     if (same) return;
+    const shown = new Set(visibleObjs(s.objects));
     const o = this.store.active;
     const mates = o ? matesOf(s.objects, o) : [];
     $('pair').hidden = !mates.length;
@@ -177,7 +178,7 @@ export class Panels {
     const inside = new Set(withChildren(s.objects, s.sel)); // 자기 자식은 부모가 될 수 없다
     const parent = $<HTMLSelectElement>('parent');
     parent.disabled = !o;
-    parent.replaceChildren(new Option('없음', ''), ...rows.filter((r) => !inside.has(r.o)).map((r) => new Option(r.o.name, String(r.o.id))));
+    parent.replaceChildren(new Option('없음', ''), ...rows.filter((r) => !inside.has(r.o) && shown.has(r.o)).map((r) => new Option(r.o.name, String(r.o.id))));
     parent.value = String(o?.parent ?? '');
     const all = byId(s.objects);
     const parents = new Set(s.objects.map((q) => q.parent));
@@ -202,7 +203,7 @@ export class Panels {
         }
         const b = Object.assign(document.createElement('button'), { className: 'obj', textContent: o.name });
         b.ariaPressed = String(s.sel.has(o.id));
-        b.disabled = !!o.hidden;
+        b.disabled = !shown.has(o);
         b.onclick = (e) => {
           const add = e.shiftKey || this.multi;
           const sel = new Set(add ? s.sel : []);
@@ -212,7 +213,8 @@ export class Panels {
           $('outliner').children[row].querySelector<HTMLElement>('.obj')!.focus();
         };
         const eye = Object.assign(document.createElement('button'), { className: 'eye', ariaLabel: `${o.name} ${o.hidden ? '보이기' : '숨기기'}`, title: o.hidden ? '보이기' : '숨기기' });
-        eye.append(icon(o.hidden ? 'hidden' : 'view'));
+        eye.append(icon(shown.has(o) ? 'view' : 'hidden'));
+        eye.disabled = !shown.has(o) && !o.hidden; // 부모를 켜야 보인다
         eye.onclick = () => {
           this.store.setHidden(o.id, !o.hidden);
           ($('outliner').children[row].lastChild as HTMLElement).focus();

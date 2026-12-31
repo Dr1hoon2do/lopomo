@@ -10,7 +10,7 @@ import { twins, type Axes, type Axis } from '../core/mirror';
 import { mirrorAt } from '../core/pair';
 import type { Obj, State } from '../core/store';
 import { pivotOf, selectedPoints } from '../core/transform';
-import { objMatrix, tops, withChildren } from '../core/tree';
+import { objMatrix, tops, withChildren, visibleObjs } from '../core/tree';
 import { flatGeometry } from '../io/geometry';
 
 const INK = 0x16302c;
@@ -197,15 +197,16 @@ export class View {
 
   sync(s: State, sym: Axes): void {
     this.state = s;
+    const shown = visibleObjs(s.objects);
     for (const [id, p] of this.parts)
-      if (!s.objects.some((o) => o.id === id && !o.hidden)) {
+      if (!shown.some((o) => o.id === id)) {
         this.scene.remove(p.mesh);
         p.mesh.geometry.dispose();
         p.edges?.dispose();
         p.mesh.material.dispose();
         this.parts.delete(id);
       }
-    for (const o of s.objects) if (!o.hidden) this.syncPart(o);
+    for (const o of shown) this.syncPart(o);
     const box = this.placeSides();
     this.drawOverlay(s, sym);
     if (s.edit === null && s.sel.size && !this.plain) {
@@ -522,7 +523,7 @@ export class View {
   }
 
   boxObjects(r: Rect): number[] {
-    return this.state.objects.filter((o) => !o.hidden && this.worldVerts(o).some((p) => this.inRect(p, r))).map((o) => o.id);
+    return visibleObjs(this.state.objects).filter((o) => this.worldVerts(o).some((p) => this.inRect(p, r))).map((o) => o.id);
   }
 
   private inRect(p: THREE.Vector3, r: Rect): boolean {

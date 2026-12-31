@@ -6,7 +6,7 @@ import { matesOf, mirrorCopy, moveOrigin, setParent } from '../src/core/pair';
 import { PRIMITIVES } from '../src/core/primitives';
 import { replaceObj, Store, type Obj } from '../src/core/store';
 import { applyDelta, pivotOf, type Keep } from '../src/core/transform';
-import { ancestors, byId, copyTree, objMatrix, outline, place, removeObjs } from '../src/core/tree';
+import { ancestors, byId, copyTree, objMatrix, outline, place, removeObjs, visibleObjs } from '../src/core/tree';
 import { exportAs, importFiles } from '../src/io/formats';
 import { fromProject, toProject } from '../src/io/project';
 import { isClosed, volume } from './helpers';
@@ -229,4 +229,22 @@ describe('값 고정', () => {
     near(s.state.objects[0].mesh.verts, first.verts);
     expect(s.state.objects[0].rot).toEqual([0, 0, 0]);
   });
+});
+
+it('부모를 숨기면 자식도 안 보이고, 다시 켜면 따로 숨긴 것만 빼고 돌아온다', () => {
+  const s = new Store();
+  const o = (id: number, parent?: number): Obj => ({ id, name: `${id}`, pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], mesh: PRIMITIVES.cube.make(0, 0), parent });
+  s.reset([o(1), o(2, 1), o(3, 2), o(4)]);
+  const seen = (): number[] => visibleObjs(s.state.objects).map((x) => x.id);
+  s.setHidden(2, true);
+  s.select({ sel: new Set([1, 4]) });
+  s.setHidden(1, true);
+  expect(seen()).toEqual([4]);
+  expect([...s.state.sel]).toEqual([4]);
+  s.setHidden(1, false);
+  expect(seen()).toEqual([1, 4]);
+  s.setHidden(2, false);
+  s.select({ sel: new Set([3]), edit: 3 });
+  s.setHidden(1, true);
+  expect([s.state.edit, s.state.sel.size]).toEqual([null, 0]);
 });

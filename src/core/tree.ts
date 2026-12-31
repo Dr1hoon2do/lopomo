@@ -22,6 +22,12 @@ export function ancestors(all: ReadonlyMap<number, Obj>, id: number): number[] {
   return out;
 }
 
+/** 자신이나 부모를 숨겼으면 보이지 않는다. 부모를 다시 켜면 자식은 따로 숨긴 것만 빼고 돌아온다 */
+export function visibleObjs(objects: Obj[]): Obj[] {
+  const all = byId(objects);
+  return objects.filter((o) => !o.hidden && !ancestors(all, o.id).some((a) => all.get(a)!.hidden));
+}
+
 /** 고른 것 중에서 부모가 함께 골라지지 않은 것. 나머지는 부모를 따라간다 */
 export function tops(objects: Obj[], ids: ReadonlySet<number>): Obj[] {
   const all = byId(objects);

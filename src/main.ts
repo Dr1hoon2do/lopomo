@@ -14,7 +14,7 @@ import { matesOf, mirrorCopy, moveOrigin, setParent } from './core/pair';
 import { PRIMITIVES } from './core/primitives';
 import { replaceObj, Store, type Obj, type State } from './core/store';
 import { applyDelta, pivotOf } from './core/transform';
-import { copyTree, objMatrix, removeObjs, tops } from './core/tree';
+import { copyTree, objMatrix, removeObjs, tops, visibleObjs } from './core/tree';
 import { loadAuto, saveAuto } from './io/autosave';
 import { exportAs, IMPORT_TYPES, importFiles, MAX_TRIS, type ExportFormat } from './io/formats';
 import { fromProject, toProject } from './io/project';
@@ -351,14 +351,14 @@ function selectAll(on: boolean): void {
   const s = store.state;
   const o = store.editing;
   if (o) store.select({ elems: on ? allElems(o.mesh, s.mode) : new Set() });
-  else store.select({ sel: new Set(on ? s.objects.filter((x) => !x.hidden).map((x) => x.id) : []) });
+  else store.select({ sel: new Set(on ? visibleObjs(s.objects).map((x) => x.id) : []) });
 }
 
 async function exportModel(format: ExportFormat): Promise<void> {
   if (!store.state.objects.length) return toast('내보낼 오브젝트가 없습니다.');
   try {
     const name = await saveFiles(await exportAs(format, store.state.objects, 'model'), `model-${format}`);
-    const hidden = store.state.objects.filter((o) => o.hidden).length;
+    const hidden = store.state.objects.length - visibleObjs(store.state.objects).length;
     if (name) toast(`${name} 파일로 내보냈습니다.${hidden ? ` 숨긴 오브젝트 ${hidden}개도 들어 있습니다.` : ''}`);
   } catch (e) {
     fail('내보내지 못했습니다', e);
